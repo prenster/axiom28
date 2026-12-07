@@ -216,35 +216,61 @@ async function keepAwake(){
   try { wakeLock = await navigator.wakeLock.request("screen"); } catch {}
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") { keepAwake(); if (!ws || ws.readyState > 1) connect(); }
+  if (document.visibilityState === "visible") { keepAwake(); pollLoop(); }
 });
 
-// ---------------------------------------------------------------- signaling socket
-let ws = null, backoff = 1000, pingTimer = null, presence = { users: [], online: [] };
-function connect(){
-  if (!cfg.w || !cfg.k || !cfg.me) return;
-  if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; try { ws.close(); } catch {} }
-  const url = cfg.w.replace(/^http/, "ws").replace(/\/$/, "") + "/ws?me=" + encodeURIComponent(cfg.me) + "&k=" + encodeURIComponent(cfg.k);
-  setConn("Connecting…", false);
-  ws = new WebSocket(url);
-  ws.onopen = () => {
-    backoff = 1000; setConn("Connected as " + cap(cfg.me), true);
-    ws.send(JSON.stringify({ t: "hello" }));
-    clearInterval(pingTimer); pingTimer = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 15000);
-    if (launchCallId) setTimeout(() => {
-      if (launchCallId && !call) { toast("That call has already ended."); launchCallId = null; }
-    }, 5000);
-  };
-  ws.onmessage = (e) => { if (e.data === "pong") return; let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m); };
-  ws.onclose = (e) => {
-    clearInterval(pingTimer);
-    if (e.code === 1006 && backoff >= 8000) setConn("Can't reach the intercom server (check the house key / address)", false);
-    else setConn("Reconnecting…", false);
-    setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30000);
-  };
+// ---------------------------------------------------------------- signaling over HTTPS
+// Receive: a long-poll that the Worker answers as soon as there's news (or after 25 s).
+// Send: ordinary POSTs, chained so they arrive in order.
+const cid = ((crypto.randomUUID && crypto.randomUUID()) || (Math.random().toString(36).slice(2) + Date.now().toString(36))).replace(/[^\w-]/g, "");
+let epoch = null, after = 0, polling = false, failCount = 0, launchChecked = false, sendChain = Promise.resolve();
+let presence = { users: [], online: [] };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const base = () => cfg.w.replace(/\/$/, "");
+function api(path, body, extra = {}){
+  return fetch(base() + path, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + cfg.k, "content-type": "application/json" },
+    body: JSON.stringify(body), cache: "no-store", ...extra
+  });
 }
-function send(m){ if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+function send(msg){
+  sendChain = sendChain.then(() => api("/send", { me: cfg.me, cid, msg })).catch(() => toast("Couldn't reach the intercom server."));
+}
+async function pollLoop(){
+  if (polling || !cfg.w || !cfg.k || !cfg.me) return;
+  polling = true;
+  while (polling) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 40000);
+    try {
+      const r = await api("/poll", { me: cfg.me, cid, after, epoch }, { signal: ctl.signal });
+      clearTimeout(timer);
+      if (r.status === 401) { setConn("House key rejected — open Settings", false); await sleep(15000); continue; }
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const d = await r.json();
+      if (d.epoch !== epoch) { epoch = d.epoch; after = 0; }
+      failCount = 0; setConn("Connected as " + cap(cfg.me), true);
+      for (const m of d.msgs || []) { if (m.seq > after) { after = m.seq; onMsg(m); } }
+      if (launchCallId && !launchChecked) {
+        launchChecked = true;
+        setTimeout(() => { if (launchCallId && !call) { toast("That call has already ended."); launchCallId = null; } }, 4000);
+      }
+    } catch (e) {
+      clearTimeout(timer);
+      failCount++;
+      setConn(failCount > 3 ? "Can't reach the intercom server" : "Reconnecting…", false);
+      await sleep(Math.min(1000 * 2 ** failCount, 15000));
+    }
+  }
+}
 function setConn(text, on){ $("connText").textContent = text; $("connDot").classList.toggle("on", on); }
+// If the page is closed mid-call, tell the other side.
+window.addEventListener("pagehide", () => {
+  if (!call || !call.id) return;
+  const t = call.state === "ringing" && call.role === "callee" ? "decline" : "hangup";
+  try { api("/send", { me: cfg.me, cid, msg: { t, callId: call.id } }, { keepalive: true }); } catch {}
+});
 
 // ---------------------------------------------------------------- call state
 // call = { id, peer, role: "caller"|"callee", state: "ringing"|"calling"|"active" }
@@ -451,7 +477,7 @@ function boot(){
   $("optAuto").checked = !!cfg.auto; $("optWake").checked = !!cfg.wake;
   // Opened from a Pushover "Answer" link: skip the Start screen; the Answer tap unlocks audio.
   show(launchCallId ? null : "start");
-  connect();
+  pollLoop();
 }
 boot();
 </script>
