@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Intercom">
+<meta name="theme-color" content="#111214">
+<title>Intercom</title>
+<style>
+  :root{
+    --bg:#111214; --panel:#1b1d21; --line:#2a2d33; --text:#eceae6; --dim:#8d9097;
+    --green:#2fbf71; --red:#e5484d; --amber:#f5a524; --blue:#3e8ef7;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font:17px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  main{max-width:720px;margin:0 auto;padding:24px 20px 40px}
+  h1{font-size:28px;margin:8px 0 4px;letter-spacing:-.01em}
+  .sub{color:var(--dim);margin:0 0 24px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:18px}
+  .card h2{font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 14px}
+  label{display:block;font-size:14px;color:var(--dim);margin:12px 0 6px}
+  input,select,textarea{width:100%;font:inherit;color:var(--text);background:#0c0d0f;border:1px solid var(--line);
+    border-radius:12px;padding:12px 14px;outline:none}
+  textarea{min-height:96px;resize:vertical}
+  input:focus,select:focus,textarea:focus{border-color:var(--blue)}
+  button{font:inherit;font-weight:600;border:0;border-radius:14px;padding:14px 18px;color:#fff;background:#2c2f36;cursor:pointer}
+  button:active{transform:scale(.98)}
+  button:disabled{opacity:.45}
+  .primary{background:var(--blue)} .go{background:var(--green)} .stop{background:var(--red)}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  .grow{flex:1}
+  .people{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+  .person{display:flex;flex-direction:column;align-items:stretch;gap:12px;background:#0c0d0f;border:1px solid var(--line);
+    border-radius:16px;padding:18px}
+  .person .name{font-size:22px;font-weight:700;display:flex;align-items:center;gap:10px}
+  .dot{width:10px;height:10px;border-radius:50%;background:#555}
+  .dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+  .person .state{color:var(--dim);font-size:14px;margin-top:-6px}
+  .person button{font-size:20px;padding:18px}
+  .status{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:14px}
+  .toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}
+  .toggle input{width:52px;height:30px;appearance:none;-webkit-appearance:none;background:#3a3d44;border-radius:30px;position:relative;border:0;padding:0;flex:none}
+  .toggle input::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s}
+  .toggle input:checked{background:var(--green)}
+  .toggle input:checked::after{left:25px}
+  .note{color:var(--dim);font-size:13px;margin-top:8px}
+  .hidden{display:none!important}
+  .linkish{background:none;color:var(--dim);padding:6px 0;font-weight:400;text-decoration:underline}
+
+  /* full-screen overlays */
+  .overlay{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:28px;padding:40px;text-align:center;background:rgba(10,11,12,.97)}
+  .overlay .big{font-size:clamp(40px,8vw,84px);font-weight:800;letter-spacing:-.02em;line-height:1.05}
+  .overlay .small{font-size:22px;color:var(--dim)}
+  .overlay .actions{display:flex;gap:24px;flex-wrap:wrap;justify-content:center}
+  .overlay .actions button{font-size:28px;padding:26px 44px;border-radius:22px;min-width:220px}
+  #ringing{animation:flash 1s steps(2,jump-none) infinite}
+  @keyframes flash{0%{background:#0f3d24}100%{background:#0a0b0c}}
+  #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;
+    background:#2c2f36;color:var(--text);padding:12px 18px;border-radius:12px;font-size:15px;max-width:90vw;
+    opacity:0;transition:opacity .2s;pointer-events:none}
+  #toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<!-- ============ SETUP ============ -->
+<main id="setup" class="hidden">
+  <h1>Intercom setup</h1>
+  <p class="sub">One-time, per iPad.</p>
+  <div class="card">
+    <label for="sWorker">Worker address</label>
+    <input id="sWorker" placeholder="https://intercom.yourname.workers.dev" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <label for="sKey">House key</label>
+    <input id="sKey" type="password" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <label for="sMe">This iPad belongs to</label>
+    <input id="sMe" placeholder="emily" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div class="row" style="margin-top:18px"><button class="primary grow" id="sSave">Save</button></div>
+    <p class="note" id="sErr"></p>
+  </div>
+</main>
+
+<!-- ============ MAIN ============ -->
+<main id="app" class="hidden">
+  <div class="row">
+    <div class="grow">
+      <h1>Intercom</h1>
+      <div class="status"><span class="dot" id="connDot"></span><span id="connText">Connecting…</span></div>
+    </div>
+    <button class="linkish" id="btnSettings">Settings</button>
+  </div>
+  <div style="height:18px"></div>
+
+  <div class="card">
+    <h2>Call</h2>
+    <div class="people" id="people"></div>
+  </div>
+
+  <div class="card">
+    <h2>Send an alert</h2>
+    <div class="row">
+      <select id="aTo" class="grow" style="flex-basis:160px"></select>
+      <select id="aPri" class="grow" style="flex-basis:220px">
+        <option value="0">Normal</option>
+        <option value="1" selected>High — breaks through quiet</option>
+        <option value="2">Emergency — repeats until she taps</option>
+      </select>
+    </div>
+    <label for="aMsg">Message</label>
+    <textarea id="aMsg" placeholder="Dinner's ready"></textarea>
+    <div class="row" style="margin-top:12px"><button class="primary grow" id="aSend">Send alert</button></div>
+  </div>
+
+  <div class="card">
+    <h2>This iPad</h2>
+    <div class="toggle"><span>Auto-answer incoming calls</span><input type="checkbox" id="optAuto"></div>
+    <div class="toggle"><span>Keep screen awake while open</span><input type="checkbox" id="optWake"></div>
+    <p class="note">Auto-answer only works after you've tapped “Start” once since opening the page (iPadOS requires a tap before the mic and speaker can be used).</p>
+  </div>
+</main>
+
+<!-- ============ OVERLAYS ============ -->
+<div id="start" class="overlay hidden">
+  <div class="big">Intercom</div>
+  <div class="small" id="startSub">Tap to start — this turns on the speaker and microphone.</div>
+  <div class="actions"><button class="go" id="btnStart">Start</button></div>
+</div>
+
+<div id="ringing" class="overlay hidden">
+  <div class="small">Incoming call</div>
+  <div class="big" id="ringFrom">—</div>
+  <div class="actions">
+    <button class="go" id="btnAnswer">Answer</button>
+    <button class="stop" id="btnDecline">Decline</button>
+  </div>
+</div>
+
+<div id="calling" class="overlay hidden">
+  <div class="small">Calling</div>
+  <div class="big" id="callingTo">—</div>
+  <div class="small" id="callingNote"></div>
+  <div class="actions"><button class="stop" id="btnCancel">Cancel</button></div>
+</div>
+
+<div id="incall" class="overlay hidden">
+  <div class="small" id="incallState">Connecting…</div>
+  <div class="big" id="incallWith">—</div>
+  <div class="small" id="incallTimer">0:00</div>
+  <div class="actions">
+    <button id="btnMute">Mute</button>
+    <button class="stop" id="btnHang">Hang up</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+<audio id="remote" autoplay playsinline></audio>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- config
+const $ = (id) => document.getElementById(id);
+const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
+const LS = "intercom.v1";
+let cfg = Object.assign({ w: "", k: "", me: "", auto: false, wake: true }, safeParse(localStorage.getItem(LS)));
+function safeParse(s){ try { return JSON.parse(s) || {}; } catch { return {}; } }
+function saveCfg(){ try { localStorage.setItem(LS, JSON.stringify(cfg)); } catch {} }
+
+// Links from Pushover arrive as #me=…&call=…&w=…&k=…
+let launchCallId = null;
+(function readHash(){
+  if (!location.hash) return;
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get("w")) cfg.w = p.get("w");
+  if (p.get("k")) cfg.k = p.get("k");
+  if (p.get("me")) cfg.me = p.get("me").toLowerCase();
+  launchCallId = p.get("call");
+  saveCfg();
+  history.replaceState(null, "", location.pathname + location.search);
+})();
+
+function toast(msg, ms = 3500){
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), ms);
+}
+function show(id){ for (const o of ["start","ringing","calling","incall"]) $(o).classList.toggle("hidden", o !== id); }
+
+// ---------------------------------------------------------------- audio unlock / ringtone / wake lock
+let audioCtx = null, armed = false, ringTimer = null, wakeLock = null;
+function unlockAudio(){
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  } catch {}
+  $("remote").play().catch(() => {});
+}
+function beep(freq, start, dur){
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.frequency.value = freq; o.type = "sine";
+  g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(.35, start + .02);
+  g.gain.setValueAtTime(.35, start + dur - .05); g.gain.linearRampToValueAtTime(0, start + dur);
+  o.connect(g).connect(audioCtx.destination); o.start(start); o.stop(start + dur);
+}
+function startRingtone(){
+  stopRingtone();
+  if (!audioCtx) return;
+  const cycle = () => { const t = audioCtx.currentTime; beep(880,t,.4); beep(660,t+.45,.4); beep(880,t+1.0,.4); beep(660,t+1.45,.4); };
+  cycle(); ringTimer = setInterval(cycle, 3500);
+}
+function stopRingtone(){ clearInterval(ringTimer); ringTimer = null; }
+async function keepAwake(){
+  if (!cfg.wake || !("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+  try { wakeLock = await navigator.wakeLock.request("screen"); } catch {}
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") { keepAwake(); if (!ws || ws.readyState > 1) connect(); }
+});
+
+// ---------------------------------------------------------------- signaling socket
+let ws = null, backoff = 1000, pingTimer = null, presence = { users: [], online: [] };
+function connect(){
+  if (!cfg.w || !cfg.k || !cfg.me) return;
+  if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; try { ws.close(); } catch {} }
+  const url = cfg.w.replace(/^http/, "ws").replace(/\/$/, "") + "/ws?me=" + encodeURIComponent(cfg.me) + "&k=" + encodeURIComponent(cfg.k);
+  setConn("Connecting…", false);
+  ws = new WebSocket(url);
+  ws.onopen = () => {
+    backoff = 1000; setConn("Connected as " + cap(cfg.me), true);
+    ws.send(JSON.stringify({ t: "hello" }));
+    clearInterval(pingTimer); pingTimer = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 15000);
+    if (launchCallId) setTimeout(() => {
+      if (launchCallId && !call) { toast("That call has already ended."); launchCallId = null; }
+    }, 5000);
+  };
+  ws.onmessage = (e) => { if (e.data === "pong") return; let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m); };
+  ws.onclose = (e) => {
+    clearInterval(pingTimer);
+    if (e.code === 1006 && backoff >= 8000) setConn("Can't reach the intercom server (check the house key / address)", false);
+    else setConn("Reconnecting…", false);
+    setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30000);
+  };
+}
+function send(m){ if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+function setConn(text, on){ $("connText").textContent = text; $("connDot").classList.toggle("on", on); }
+
+// ---------------------------------------------------------------- call state
+// call = { id, peer, role: "caller"|"callee", state: "ringing"|"calling"|"active" }
+let call = null, pc = null, localStream = null, pendingSignals = [], pendingIce = [], callStart = 0, timerInt = null, muted = false;
+
+function onMsg(m){
+  switch (m.t) {
+    case "presence": presence = m; renderPeople(); break;
+    case "ring":
+      if (call && call.id !== m.callId) return; // already busy
+      call = { id: m.callId, peer: m.from, role: "callee", state: "ringing" };
+      $("ringFrom").textContent = cap(m.from);
+      show("ringing"); startRingtone();
+      if (launchCallId === m.callId) launchCallId = null; // came from Pushover: just tap Answer
+      else if (cfg.auto && armed) setTimeout(() => { if (call && call.state === "ringing" && call.id === m.callId) answer(); }, 1500);
+      break;
+    case "stopring":
+      if (call && call.id === m.callId && call.state === "ringing") { resetCall(); toast("Answered on another screen."); }
+      break;
+    case "ringing":
+      if (!call || call.role !== "caller") { send({ t: "hangup", callId: m.callId }); return; } // cancelled before the server replied
+      call.id = m.callId; call.state = "calling";
+      $("callingNote").textContent = m.calleeOnline ? "Ringing on " + cap(m.to) + "'s intercom…" : cap(m.to) + "'s intercom isn't open — sending a Pushover alert…";
+      break;
+    case "notice": if (call && call.role === "caller") $("callingNote").textContent = m.msg; else toast(m.msg); break;
+    case "busy": resetCall(); toast("Line busy."); break;
+    case "answered": if (call && call.id === m.callId && call.role === "caller") beginMedia(true); break;
+    case "signal": if (call && call.id === m.callId) handleSignal(m.data); break;
+    case "ended":
+      if (!call || call.id !== m.callId) return;
+      const why = { declined: "Declined.", missed: "No answer.", cancelled: "Call cancelled.", hangup: "Call ended.", disconnected: "Call dropped.", gone: "That call has already ended." }[m.reason] || "Call ended.";
+      resetCall(); toast(why);
+      break;
+    case "error": toast(m.msg); resetCall(); break;
+  }
+}
+
+async function getMic(){
+  if (localStream) return localStream;
+  localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+  return localStream;
+}
+
+async function placeCall(peer){
+  if (call) return;
+  unlockAudio(); armed = true;
+  try { await getMic(); } catch { toast("Microphone permission is needed to call."); return; }
+  call = { id: null, peer, role: "caller", state: "calling" };
+  $("callingTo").textContent = cap(peer); $("callingNote").textContent = "";
+  show("calling");
+  send({ t: "call", to: peer });
+}
+
+async function answer(){
+  if (!call || call.state !== "ringing") return;
+  stopRingtone(); unlockAudio(); armed = true;
+  try { await getMic(); } catch { toast("Microphone permission is needed to answer."); return; }
+  try { await beginMedia(false); } catch (e) { toast("Couldn't start audio: " + e.message); hangup(); return; }
+  send({ t: "answer", callId: call.id }); // caller sends the offer once we've said yes
+}
+
+async function beginMedia(isCaller){
+  call.state = "active";
+  $("incallWith").textContent = cap(call.peer); $("incallState").textContent = "Connecting…";
+  $("btnMute").textContent = "Mute"; muted = false;
+  show("incall");
+  const r = await fetch(cfg.w.replace(/\/$/, "") + "/turn", { headers: { Authorization: "Bearer " + cfg.k } });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || "TURN unavailable");
+  // relay-only: media goes exclusively through TURN-over-TLS on 443
+  pc = new RTCPeerConnection({ iceServers: d.iceServers, iceTransportPolicy: "relay" });
+  localStream.getTracks().forEach((t) => { t.enabled = true; pc.addTrack(t, localStream); });
+  pc.ontrack = (e) => { const a = $("remote"); a.srcObject = e.streams[0]; a.play().catch(() => {}); };
+  pc.onicecandidate = (e) => { if (e.candidate) send({ t: "signal", callId: call && call.id, data: { ice: e.candidate.toJSON() } }); };
+  pc.onconnectionstatechange = () => {
+    const s = pc && pc.connectionState;
+    if (s === "connected") { $("incallState").textContent = "Connected"; if (!callStart) startTimer(); }
+    else if (s === "disconnected") $("incallState").textContent = "Reconnecting…";
+    else if (s === "failed") { toast("Connection failed."); hangup(); }
+  };
+  if (isCaller) {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    send({ t: "signal", callId: call.id, data: { sdp: pc.localDescription.toJSON() } });
+  }
+  const queued = pendingSignals; pendingSignals = [];
+  for (const s of queued) await handleSignal(s);
+}
+
+async function handleSignal(data){
+  if (!pc) { pendingSignals.push(data); return; }
+  try {
+    if (data.sdp) {
+      await pc.setRemoteDescription(data.sdp);
+      if (data.sdp.type === "offer") {
+        const ans = await pc.createAnswer();
+        await pc.setLocalDescription(ans);
+        send({ t: "signal", callId: call.id, data: { sdp: pc.localDescription.toJSON() } });
+      }
+      for (const c of pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {});
+    } else if (data.ice) {
+      if (pc.remoteDescription) await pc.addIceCandidate(data.ice).catch(() => {});
+      else pendingIce.push(data.ice);
+    }
+  } catch (e) { console.warn(e); }
+}
+
+function startTimer(){
+  callStart = Date.now();
+  timerInt = setInterval(() => {
+    const s = Math.floor((Date.now() - callStart) / 1000);
+    $("incallTimer").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }, 1000);
+}
+
+function hangup(){ if (call && call.id) send({ t: "hangup", callId: call.id }); resetCall(); }
+function decline(){ if (call) send({ t: "decline", callId: call.id }); resetCall(); }
+
+function resetCall(){
+  stopRingtone();
+  clearInterval(timerInt); timerInt = null; callStart = 0; $("incallTimer").textContent = "0:00";
+  try { pc && pc.close(); } catch {} pc = null;
+  pendingSignals = []; pendingIce = [];
+  if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
+  $("remote").srcObject = null;
+  call = null;
+  show(armed ? null : "start");
+}
+
+// ---------------------------------------------------------------- UI
+function renderPeople(){
+  const others = (presence.users || []).filter((u) => u !== cfg.me);
+  const box = $("people"); box.innerHTML = "";
+  for (const u of others) {
+    const on = (presence.online || []).includes(u);
+    const el = document.createElement("div"); el.className = "person";
+    el.innerHTML = `<div class="name"><span class="dot ${on ? "on" : ""}"></span>${cap(u)}</div>
+      <div class="state">${on ? "Intercom open — rings right away" : "Not open — will get a Pushover alert"}</div>
+      <button class="go">Call ${cap(u)}</button>`;
+    el.querySelector("button").onclick = () => placeCall(u);
+    box.appendChild(el);
+  }
+  const sel = $("aTo"), cur = sel.value; sel.innerHTML = "";
+  for (const u of others) { const o = document.createElement("option"); o.value = u; o.textContent = "To " + cap(u); sel.appendChild(o); }
+  if (cur) sel.value = cur;
+}
+
+$("aSend").onclick = async () => {
+  const message = $("aMsg").value.trim();
+  if (!message) { toast("Type a message first."); return; }
+  $("aSend").disabled = true;
+  try {
+    const r = await fetch(cfg.w.replace(/\/$/, "") + "/alert", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + cfg.k, "content-type": "application/json" },
+      body: JSON.stringify({ from: cfg.me, to: $("aTo").value, priority: Number($("aPri").value), message })
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    $("aMsg").value = ""; toast("Alert sent to " + cap($("aTo").value) + ".");
+  } catch (e) { toast("Alert failed: " + e.message, 6000); }
+  $("aSend").disabled = false;
+};
+
+$("btnStart").onclick = async () => {
+  unlockAudio(); armed = true; keepAwake();
+  try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); } catch {}
+  show(null);
+};
+$("btnAnswer").onclick = answer;
+$("btnDecline").onclick = decline;
+$("btnCancel").onclick = hangup;
+$("btnHang").onclick = hangup;
+$("btnMute").onclick = () => {
+  muted = !muted;
+  if (localStream) localStream.getAudioTracks().forEach((t) => (t.enabled = !muted));
+  $("btnMute").textContent = muted ? "Unmute" : "Mute";
+};
+$("optAuto").onchange = (e) => { cfg.auto = e.target.checked; saveCfg(); };
+$("optWake").onchange = (e) => { cfg.wake = e.target.checked; saveCfg(); if (cfg.wake) keepAwake(); else if (wakeLock) wakeLock.release().catch(() => {}); };
+$("btnSettings").onclick = () => openSetup();
+
+function openSetup(){
+  $("sWorker").value = cfg.w; $("sKey").value = cfg.k; $("sMe").value = cfg.me;
+  $("app").classList.add("hidden"); $("setup").classList.remove("hidden"); show(null);
+}
+$("sSave").onclick = async () => {
+  const w = $("sWorker").value.trim().replace(/\/$/, ""), k = $("sKey").value, me = $("sMe").value.trim().toLowerCase();
+  if (!/^https:\/\//.test(w) || !k || !me) { $("sErr").textContent = "All three fields are required (address must start with https://)."; return; }
+  $("sErr").textContent = "Checking…";
+  try {
+    const r = await fetch(w + "/turn", { headers: { Authorization: "Bearer " + k } });
+    if (r.status === 401) throw new Error("House key is wrong.");
+    if (!r.ok) throw new Error("Server answered " + r.status + " — TURN may not be configured yet.");
+  } catch (e) { $("sErr").textContent = e.message.includes("fetch") ? "Can't reach that address." : e.message; return; }
+  cfg.w = w; cfg.k = k; cfg.me = me; saveCfg();
+  $("sErr").textContent = "";
+  boot();
+};
+
+function boot(){
+  if (!cfg.w || !cfg.k || !cfg.me) { openSetup(); return; }
+  $("setup").classList.add("hidden"); $("app").classList.remove("hidden");
+  $("optAuto").checked = !!cfg.auto; $("optWake").checked = !!cfg.wake;
+  // Opened from a Pushover "Answer" link: skip the Start screen; the Answer tap unlocks audio.
+  show(launchCallId ? null : "start");
+  connect();
+}
+boot();
+</script>
+</body>
+</html>
