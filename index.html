@@ -9,57 +9,75 @@
 <meta name="theme-color" content="#111214">
 <title>Intercom</title>
 <style>
-  :root{
-    --bg:#111214; --panel:#1b1d21; --line:#2a2d33; --text:#eceae6; --dim:#8d9097;
-    --green:#2fbf71; --red:#e5484d; --amber:#f5a524; --blue:#3e8ef7;
-  }
+  :root{ --bg:#111214; --panel:#1b1d21; --line:#2a2d33; --text:#eceae6; --dim:#8d9097;
+         --green:#2fbf71; --red:#e5484d; --amber:#f5a524; --blue:#3e8ef7; }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
     font:17px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
-  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   main{max-width:720px;margin:0 auto;padding:24px 20px 40px}
   h1{font-size:28px;margin:8px 0 4px;letter-spacing:-.01em}
-  .sub{color:var(--dim);margin:0 0 24px}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:18px}
   .card h2{font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 14px}
   label{display:block;font-size:14px;color:var(--dim);margin:12px 0 6px}
   input,select,textarea{width:100%;font:inherit;color:var(--text);background:#0c0d0f;border:1px solid var(--line);
-    border-radius:12px;padding:12px 14px;outline:none}
-  textarea{min-height:96px;resize:vertical}
+    border-radius:12px;padding:12px 14px;outline:none;-webkit-user-select:text;user-select:text}
+  textarea{min-height:90px;resize:vertical}
   input:focus,select:focus,textarea:focus{border-color:var(--blue)}
   button{font:inherit;font-weight:600;border:0;border-radius:14px;padding:14px 18px;color:#fff;background:#2c2f36;cursor:pointer}
-  button:active{transform:scale(.98)}
   button:disabled{opacity:.45}
-  .primary{background:var(--blue)} .go{background:var(--green)} .stop{background:var(--red)}
+  .primary{background:var(--blue)} .go{background:var(--green)}
   .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
   .grow{flex:1}
-  .people{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
-  .person{display:flex;flex-direction:column;align-items:stretch;gap:12px;background:#0c0d0f;border:1px solid var(--line);
-    border-radius:16px;padding:18px}
-  .person .name{font-size:22px;font-weight:700;display:flex;align-items:center;gap:10px}
-  .dot{width:10px;height:10px;border-radius:50%;background:#555}
-  .dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
-  .person .state{color:var(--dim);font-size:14px;margin-top:-6px}
-  .person button{font-size:20px;padding:18px}
   .status{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:14px}
+  .dot{width:10px;height:10px;border-radius:50%;background:#555;flex:none}
+  .dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+  .linkish{background:none;color:var(--dim);padding:6px 0;font-weight:400;text-decoration:underline}
+  .note{color:var(--dim);font-size:13px;margin-top:8px}
+  .hidden{display:none!important}
+
+  /* talk */
+  .peer{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700}
+  .peer .sub{font-size:14px;font-weight:400;color:var(--dim)}
+  .ptt-wrap{display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px 0 6px}
+  #ptt{width:min(62vw,260px);height:min(62vw,260px);border-radius:50%;font-size:24px;line-height:1.2;
+    background:radial-gradient(circle at 50% 35%,#3a3e46,#24272d);border:3px solid #3a3e46;
+    box-shadow:0 10px 30px rgba(0,0,0,.45);touch-action:none;transition:transform .08s}
+  #ptt.live{background:radial-gradient(circle at 50% 35%,#ff6b6f,#b3262b);border-color:#ff8a8d;transform:scale(1.04);
+    animation:pulse 1.2s ease-in-out infinite}
+  #ptt.wait{opacity:.7}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(229,72,77,.55)}50%{box-shadow:0 0 0 22px rgba(229,72,77,0)}}
+  #pttHint{color:var(--dim);font-size:14px;text-align:center}
+  #incoming{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:16px;background:#0f3d24;
+    font-size:22px;font-weight:700;margin-bottom:18px;animation:glow 1s ease-in-out infinite alternate}
+  @keyframes glow{from{background:#0f3d24}to{background:#17643a}}
+  #newBanner{display:flex;align-items:center;gap:12px;padding:14px 18px;border-radius:16px;background:#3d2f0f;margin-bottom:18px}
+  .bars{display:flex;gap:4px;align-items:flex-end;height:22px}
+  .bars i{width:5px;background:#fff;border-radius:2px;animation:bar .6s ease-in-out infinite alternate}
+  .bars i:nth-child(2){animation-delay:.15s}.bars i:nth-child(3){animation-delay:.3s}.bars i:nth-child(4){animation-delay:.45s}
+  @keyframes bar{from{height:4px}to{height:22px}}
+
+  /* message list */
+  #list{display:flex;flex-direction:column;gap:8px}
+  .msg{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:#0c0d0f;border:1px solid var(--line)}
+  .msg.unheard{border-color:var(--amber)}
+  .msg .who{font-weight:600}
+  .msg .meta{color:var(--dim);font-size:14px}
+  .msg button{padding:10px 14px;border-radius:10px;font-size:15px}
+  .empty{color:var(--dim);font-size:15px}
+
   .toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}
   .toggle input{width:52px;height:30px;appearance:none;-webkit-appearance:none;background:#3a3d44;border-radius:30px;position:relative;border:0;padding:0;flex:none}
   .toggle input::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s}
   .toggle input:checked{background:var(--green)}
   .toggle input:checked::after{left:25px}
-  .note{color:var(--dim);font-size:13px;margin-top:8px}
-  .hidden{display:none!important}
-  .linkish{background:none;color:var(--dim);padding:6px 0;font-weight:400;text-decoration:underline}
 
-  /* full-screen overlays */
   .overlay{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;
     gap:28px;padding:40px;text-align:center;background:rgba(10,11,12,.97)}
-  .overlay .big{font-size:clamp(40px,8vw,84px);font-weight:800;letter-spacing:-.02em;line-height:1.05}
+  .overlay .big{font-size:clamp(40px,8vw,84px);font-weight:800;letter-spacing:-.02em}
   .overlay .small{font-size:22px;color:var(--dim)}
-  .overlay .actions{display:flex;gap:24px;flex-wrap:wrap;justify-content:center}
-  .overlay .actions button{font-size:28px;padding:26px 44px;border-radius:22px;min-width:220px}
-  #ringing{animation:flash 1s steps(2,jump-none) infinite}
-  @keyframes flash{0%{background:#0f3d24}100%{background:#0a0b0c}}
+  .overlay button{font-size:28px;padding:26px 44px;border-radius:22px;min-width:220px}
   #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;
     background:#2c2f36;color:var(--text);padding:12px 18px;border-radius:12px;font-size:15px;max-width:90vw;
     opacity:0;transition:opacity .2s;pointer-events:none}
@@ -71,13 +89,13 @@
 <!-- ============ SETUP ============ -->
 <main id="setup" class="hidden">
   <h1>Intercom setup</h1>
-  <p class="sub">One-time, per iPad.</p>
+  <p class="status">One-time, per device.</p>
   <div class="card">
     <label for="sWorker">Worker address</label>
     <input id="sWorker" placeholder="https://intercom.yourname.workers.dev" autocapitalize="off" autocorrect="off" spellcheck="false">
     <label for="sKey">House key</label>
     <input id="sKey" type="password" autocapitalize="off" autocorrect="off" spellcheck="false">
-    <label for="sMe">This iPad belongs to</label>
+    <label for="sMe">This device belongs to</label>
     <input id="sMe" placeholder="emily" autocapitalize="off" autocorrect="off" spellcheck="false">
     <div class="row" style="margin-top:18px"><button class="primary grow" id="sSave">Save</button></div>
     <p class="note" id="sErr"></p>
@@ -95,19 +113,32 @@
   </div>
   <div style="height:18px"></div>
 
+  <div id="incoming" class="hidden"><div class="bars"><i></i><i></i><i></i><i></i></div><span id="incomingText">—</span></div>
+  <div id="newBanner" class="hidden"><span class="grow" id="newText">New voice message</span><button class="go" id="btnPlayNew">Play</button></div>
+
   <div class="card">
-    <h2>Call</h2>
-    <div class="people" id="people"></div>
+    <div class="row">
+      <div class="peer grow"><span class="dot" id="peerDot"></span><span id="peerName">—</span><span class="sub" id="peerSub"></span></div>
+      <select id="peerSel" class="hidden" style="width:auto"></select>
+    </div>
+    <div class="ptt-wrap">
+      <button id="ptt">Hold<br>to talk</button>
+      <div id="pttHint">Hold while you talk, or tap once to start and tap again to send.</div>
+    </div>
   </div>
 
   <div class="card">
-    <h2>Send an alert</h2>
+    <h2>Recent</h2>
+    <div id="list"><div class="empty">No messages yet.</div></div>
+  </div>
+
+  <div class="card">
+    <h2>Send a text alert</h2>
     <div class="row">
-      <select id="aTo" class="grow" style="flex-basis:160px"></select>
-      <select id="aPri" class="grow" style="flex-basis:220px">
+      <select id="aPri" class="grow">
         <option value="0">Normal</option>
         <option value="1" selected>High — breaks through quiet</option>
-        <option value="2">Emergency — repeats until she taps</option>
+        <option value="2">Emergency — repeats until tapped</option>
       </select>
     </div>
     <label for="aMsg">Message</label>
@@ -116,68 +147,42 @@
   </div>
 
   <div class="card">
-    <h2>This iPad</h2>
-    <div class="toggle"><span>Auto-answer incoming calls</span><input type="checkbox" id="optAuto"></div>
+    <h2>This device</h2>
+    <div class="toggle"><span>Play incoming messages automatically</span><input type="checkbox" id="optAuto"></div>
     <div class="toggle"><span>Keep screen awake while open</span><input type="checkbox" id="optWake"></div>
-    <p class="note">Auto-answer only works after you've tapped “Start” once since opening the page (iPadOS requires a tap before the mic and speaker can be used).</p>
+    <p class="note">The browser needs one tap on “Start” each time the page opens before it can use the speaker and microphone.</p>
   </div>
 </main>
 
-<!-- ============ OVERLAYS ============ -->
 <div id="start" class="overlay hidden">
   <div class="big">Intercom</div>
-  <div class="small" id="startSub">Tap to start — this turns on the speaker and microphone.</div>
-  <div class="actions"><button class="go" id="btnStart">Start</button></div>
-</div>
-
-<div id="ringing" class="overlay hidden">
-  <div class="small">Incoming call</div>
-  <div class="big" id="ringFrom">—</div>
-  <div class="actions">
-    <button class="go" id="btnAnswer">Answer</button>
-    <button class="stop" id="btnDecline">Decline</button>
-  </div>
-</div>
-
-<div id="calling" class="overlay hidden">
-  <div class="small">Calling</div>
-  <div class="big" id="callingTo">—</div>
-  <div class="small" id="callingNote"></div>
-  <div class="actions"><button class="stop" id="btnCancel">Cancel</button></div>
-</div>
-
-<div id="incall" class="overlay hidden">
-  <div class="small" id="incallState">Connecting…</div>
-  <div class="big" id="incallWith">—</div>
-  <div class="small" id="incallTimer">0:00</div>
-  <div class="actions">
-    <button id="btnMute">Mute</button>
-    <button class="stop" id="btnHang">Hang up</button>
-  </div>
+  <div class="small" id="startSub">Tap to start — turns on the speaker.</div>
+  <button class="go" id="btnStart">Start</button>
 </div>
 
 <div id="toast"></div>
-<audio id="remote" autoplay playsinline></audio>
 
 <script>
 "use strict";
-// ---------------------------------------------------------------- config
+// ================================================================ config
 const $ = (id) => document.getElementById(id);
 const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
-const LS = "intercom.v1";
-let cfg = Object.assign({ w: "", k: "", me: "", auto: false, wake: true }, safeParse(localStorage.getItem(LS)));
-function safeParse(s){ try { return JSON.parse(s) || {}; } catch { return {}; } }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LS = "intercom.v2";
+let cfg = Object.assign({ w: "", k: "", me: "", auto: true, wake: true, peer: "" },
+  safeParse(localStorage.getItem(LS)) || safeParse(localStorage.getItem("intercom.v1")));
+function safeParse(s){ try { return JSON.parse(s) || null; } catch { return null; } }
 function saveCfg(){ try { localStorage.setItem(LS, JSON.stringify(cfg)); } catch {} }
 
-// Links from Pushover arrive as #me=…&call=…&w=…&k=…
-let launchCallId = null;
+// Pushover links arrive as #me=…&play=1&w=…&k=…
+let launchPlay = false;
 (function readHash(){
   if (!location.hash) return;
   const p = new URLSearchParams(location.hash.slice(1));
   if (p.get("w")) cfg.w = p.get("w");
   if (p.get("k")) cfg.k = p.get("k");
   if (p.get("me")) cfg.me = p.get("me").toLowerCase();
-  launchCallId = p.get("call");
+  launchPlay = p.get("play") === "1";
   saveCfg();
   history.replaceState(null, "", location.pathname + location.search);
 })();
@@ -186,236 +191,329 @@ function toast(msg, ms = 3500){
   const t = $("toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), ms);
 }
-function show(id){ for (const o of ["start","ringing","calling","incall"]) $(o).classList.toggle("hidden", o !== id); }
+const base = () => cfg.w.replace(/\/$/, "");
+function api(path, body, extra = {}){
+  return fetch(base() + path, {
+    method: "POST", cache: "no-store",
+    headers: { Authorization: "Bearer " + cfg.k, "content-type": "application/json" },
+    body: JSON.stringify(body), ...extra
+  });
+}
+function fmtDur(ms){ const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function fmtTime(t){ return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
 
-// ---------------------------------------------------------------- audio unlock / ringtone / wake lock
-let audioCtx = null, armed = false, ringTimer = null, wakeLock = null;
+// ================================================================ audio core
+// 16 kHz mono, 8-bit µ-law (telephone-grade, 16 KB/s), cut into 0.4 s pieces.
+const RATE = 16000, CHUNK_MS = 400;
+let ctx = null, armed = false, wakeLock = null;
 function unlockAudio(){
   try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === "suspended") audioCtx.resume();
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === "suspended") ctx.resume();
+    // play one silent sample: some iPadOS versions need it to fully unlock output
+    const b = ctx.createBuffer(1, 1, ctx.sampleRate), s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start();
   } catch {}
-  $("remote").play().catch(() => {});
+  armed = true;
 }
-function beep(freq, start, dur){
-  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-  o.frequency.value = freq; o.type = "sine";
-  g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(.35, start + .02);
-  g.gain.setValueAtTime(.35, start + dur - .05); g.gain.linearRampToValueAtTime(0, start + dur);
-  o.connect(g).connect(audioCtx.destination); o.start(start); o.stop(start + dur);
+function chirp(up){
+  if (!ctx) return;
+  const t = ctx.currentTime + 0.01, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = "sine"; o.frequency.setValueAtTime(up ? 900 : 1300, t); o.frequency.linearRampToValueAtTime(up ? 1300 : 900, t + 0.09);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.12);
 }
-function startRingtone(){
-  stopRingtone();
-  if (!audioCtx) return;
-  const cycle = () => { const t = audioCtx.currentTime; beep(880,t,.4); beep(660,t+.45,.4); beep(880,t+1.0,.4); beep(660,t+1.45,.4); };
-  cycle(); ringTimer = setInterval(cycle, 3500);
+// µ-law codec
+function muEncode(f){
+  let x = Math.max(-1, Math.min(1, f)) * 32767, sign = 0;
+  if (x < 0) { sign = 0x80; x = -x; }
+  x = Math.min(x + 132, 32635) | 0;
+  let exp = 7; for (let mask = 0x4000; (x & mask) === 0 && exp > 0; mask >>= 1) exp--;
+  return (~(sign | (exp << 4) | ((x >> (exp + 3)) & 0x0f))) & 0xff;
 }
-function stopRingtone(){ clearInterval(ringTimer); ringTimer = null; }
+const MU = new Float32Array(256);
+for (let i = 0; i < 256; i++) {
+  const u = ~i & 0xff, exp = (u >> 4) & 7, x = ((((u & 0x0f) << 3) + 0x84) << exp) - 0x84;
+  MU[i] = ((u & 0x80) ? -x : x) / 32768;
+}
+const b64enc = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const b64dec = (s) => { const bin = atob(s), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return u8; };
 async function keepAwake(){
   if (!cfg.wake || !("wakeLock" in navigator) || document.visibilityState !== "visible") return;
   try { wakeLock = await navigator.wakeLock.request("screen"); } catch {}
 }
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") { keepAwake(); pollLoop(); }
-});
 
-// ---------------------------------------------------------------- signaling over HTTPS
-// Receive: a long-poll that the Worker answers as soon as there's news (or after 25 s).
-// Send: ordinary POSTs, chained so they arrive in order.
-const cid = ((crypto.randomUUID && crypto.randomUUID()) || (Math.random().toString(36).slice(2) + Date.now().toString(36))).replace(/[^\w-]/g, "");
-let epoch = null, after = 0, polling = false, failCount = 0, launchChecked = false, sendChain = Promise.resolve();
-let presence = { users: [], online: [] };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const base = () => cfg.w.replace(/\/$/, "");
-function api(path, body, extra = {}){
-  return fetch(base() + path, {
-    method: "POST",
-    headers: { Authorization: "Bearer " + cfg.k, "content-type": "application/json" },
-    body: JSON.stringify(body), cache: "no-store", ...extra
+// ================================================================ talking (send)
+let micStream = null, micSrc = null, proc = null, micIdleTimer = null;
+let tx = null; // { id, to, seq, inBuf: Float32Array, pos, out: [], started, flushTimer, latched }
+let sendChain = Promise.resolve();
+
+async function ensureMic(){
+  clearTimeout(micIdleTimer);
+  if (micStream && micStream.active) return;
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  micSrc = ctx.createMediaStreamSource(micStream);
+  proc = ctx.createScriptProcessor(2048, 1, 1);
+  const mute = ctx.createGain(); mute.gain.value = 0;
+  micSrc.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+  proc.onaudioprocess = (e) => { if (tx && !tx.stopped) take(e.inputBuffer.getChannelData(0)); };
+}
+function releaseMicSoon(){ // turn the mic off (and the iPad's mic indicator) after a minute idle
+  clearTimeout(micIdleTimer);
+  micIdleTimer = setTimeout(() => {
+    if (tx) return;
+    try { proc.disconnect(); micSrc.disconnect(); } catch {}
+    if (micStream) micStream.getTracks().forEach((t) => t.stop());
+    micStream = micSrc = proc = null;
+  }, 60000);
+}
+// Downsample whatever the device records at (usually 48 kHz) to 16 kHz with a box filter.
+function take(input){
+  const ratio = ctx.sampleRate / RATE;
+  const merged = new Float32Array(tx.inBuf.length + input.length);
+  merged.set(tx.inBuf); merged.set(input, tx.inBuf.length);
+  let pos = tx.pos;
+  while (pos + ratio <= merged.length) {
+    const a = Math.floor(pos), b = Math.floor(pos + ratio);
+    let sum = 0; for (let i = a; i < b; i++) sum += merged[i];
+    tx.out.push(muEncode(sum / Math.max(1, b - a)));
+    pos += ratio;
+  }
+  const drop = Math.floor(pos);
+  tx.inBuf = merged.slice(drop); tx.pos = pos - drop;
+}
+function flush(final){
+  const bytes = Uint8Array.from(tx.out); tx.out = [];
+  const piece = { me: cfg.me, to: tx.to, id: tx.id, seq: tx.seq++, final: !!final, data: b64enc(bytes), ms: Date.now() - tx.started };
+  sendChain = sendChain.then(async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { const r = await api("/tx", piece); if (r.ok) return; } catch {}
+      await sleep(500 * (attempt + 1));
+    }
+    toast("A piece of your message didn't send.");
   });
 }
-function send(msg){
-  sendChain = sendChain.then(() => api("/send", { me: cfg.me, cid, msg })).catch(() => toast("Couldn't reach the intercom server."));
+async function startTalk(latched){
+  if (tx) return;
+  const to = currentPeer();
+  if (!to) { toast("Nobody to talk to yet."); return; }
+  unlockAudio();
+  const btn = $("ptt"); btn.classList.add("wait"); btn.innerHTML = "…";
+  lastActivity = Date.now();
+  const myTx = tx = { id: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)), to, seq: 0,
+    inBuf: new Float32Array(0), pos: 0, out: [], started: 0, latched, stopped: true, releasedEarly: false };
+  try { await ensureMic(); }
+  catch { tx = null; resetBtn(); toast("Microphone permission is needed to talk."); return; }
+  if (tx !== myTx) return;
+  if (myTx.releasedEarly) { tx = null; resetBtn(); return; }
+  chirp(true);
+  myTx.started = Date.now(); myTx.stopped = false;
+  btn.classList.remove("wait"); btn.classList.add("live");
+  myTx.flushTimer = setInterval(() => {
+    if (tx !== myTx) return;
+    btn.innerHTML = "Talking<br>" + fmtDur(Date.now() - myTx.started);
+    if (Date.now() - myTx.started > 120000) { stopTalk(); toast("Two-minute limit — sent."); return; }
+    if (myTx.out.length) flush(false);
+  }, CHUNK_MS);
 }
+function stopTalk(){
+  if (!tx) return;
+  if (tx.stopped && !tx.started) { tx.releasedEarly = true; return; }
+  const t = tx; t.stopped = true; clearInterval(t.flushTimer);
+  const ms = Date.now() - t.started;
+  flush(true);
+  tx = null; resetBtn(); chirp(false); releaseMicSoon();
+  addLocalSent(t, ms);
+}
+function resetBtn(){ const b = $("ptt"); b.classList.remove("live", "wait"); b.innerHTML = "Hold<br>to talk"; }
+
+// Hold = talk while held. Quick tap (< 300 ms) = latch on; tap again to send.
+let downAt = 0;
+$("ptt").addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  if (tx && tx.latched) { stopTalk(); return; }
+  downAt = Date.now(); startTalk(false);
+});
+const up = () => {
+  if (!tx || tx.latched) return;
+  if (Date.now() - downAt < 300) { tx.latched = true; $("pttHint").textContent = "Latched — tap again to send."; return; }
+  stopTalk();
+};
+$("ptt").addEventListener("pointerup", up);
+$("ptt").addEventListener("pointercancel", up);
+$("ptt").addEventListener("contextmenu", (e) => e.preventDefault());
+
+// ================================================================ receiving (poll + play)
+const msgs = new Map(); // id -> { ...meta, chunks: {seq: base64} }
+let lastActivity = Date.now();
+let since = 0, want = {}, heardOut = [], polling = false, failCount = 0, online = [], firstSync = true;
+let playQueue = [], playing = null; // playing = { id, nextSeq, playhead, endAt, replay }
+
 async function pollLoop(){
   if (polling || !cfg.w || !cfg.k || !cfg.me) return;
   polling = true;
-  while (polling) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 40000);
+  while (polling && document.visibilityState === "visible") {
     try {
-      const r = await api("/poll", { me: cfg.me, cid, after, epoch }, { signal: ctl.signal });
-      clearTimeout(timer);
+      const heard = heardOut.splice(0);
+      const r = await api("/rx", { me: cfg.me, since, want, heard });
       if (r.status === 401) { setConn("House key rejected — open Settings", false); await sleep(15000); continue; }
-      if (!r.ok) throw new Error("HTTP " + r.status);
+      if (!r.ok) { heardOut.push(...heard); throw new Error("HTTP " + r.status); }
       const d = await r.json();
-      if (d.epoch !== epoch) { epoch = d.epoch; after = 0; }
       failCount = 0; setConn("Connected as " + cap(cfg.me), true);
-      for (const m of d.msgs || []) { if (m.seq > after) { after = m.seq; onMsg(m); } }
-      if (launchCallId && !launchChecked) {
-        launchChecked = true;
-        setTimeout(() => { if (launchCallId && !call) { toast("That call has already ended."); launchCallId = null; } }, 4000);
+      online = d.online || [];
+      if (Array.isArray(d.users) && d.users.join() !== (cfg.users || []).join()) { cfg.users = d.users; saveCfg(); }
+      for (const m of d.msgs || []) mergeMeta(m);
+      for (const [id, list] of Object.entries(d.chunks || {})) {
+        const m = msgs.get(id); if (!m) continue;
+        for (const [seq, data] of list) m.chunks[seq] = data;
+        refreshWant(m);
       }
-    } catch (e) {
-      clearTimeout(timer);
+      since = d.now;
+      if (firstSync) { firstSync = false; onFirstSync(); }
+      renderPeer(); renderList(); pump();
+    } catch {
       failCount++;
       setConn(failCount > 3 ? "Can't reach the intercom server" : "Reconnecting…", false);
       await sleep(Math.min(1000 * 2 ** failCount, 15000));
+      continue;
     }
+    // Poll fast while audio is streaming in; 1.5 s when idle; 3 s after 10 quiet minutes
+    // (keeps a screen left on all day well inside Cloudflare's free daily request allowance).
+    const quiet = Date.now() - lastActivity > 600000;
+    await sleep(Object.keys(want).length ? 250 : quiet ? 3000 : 1500);
   }
+  polling = false;
 }
 function setConn(text, on){ $("connText").textContent = text; $("connDot").classList.toggle("on", on); }
-// If the page is closed mid-call, tell the other side.
-window.addEventListener("pagehide", () => {
-  if (!call || !call.id) return;
-  const t = call.state === "ringing" && call.role === "callee" ? "decline" : "hangup";
-  try { api("/send", { me: cfg.me, cid, msg: { t, callId: call.id } }, { keepalive: true }); } catch {}
-});
 
-// ---------------------------------------------------------------- call state
-// call = { id, peer, role: "caller"|"callee", state: "ringing"|"calling"|"active" }
-let call = null, pc = null, localStream = null, pendingSignals = [], pendingIce = [], callStart = 0, timerInt = null, muted = false;
-
-function onMsg(m){
-  switch (m.t) {
-    case "presence": presence = m; renderPeople(); break;
-    case "ring":
-      if (call && call.id !== m.callId) return; // already busy
-      call = { id: m.callId, peer: m.from, role: "callee", state: "ringing" };
-      $("ringFrom").textContent = cap(m.from);
-      show("ringing"); startRingtone();
-      if (launchCallId === m.callId) launchCallId = null; // came from Pushover: just tap Answer
-      else if (cfg.auto && armed) setTimeout(() => { if (call && call.state === "ringing" && call.id === m.callId) answer(); }, 1500);
-      break;
-    case "stopring":
-      if (call && call.id === m.callId && call.state === "ringing") { resetCall(); toast("Answered on another screen."); }
-      break;
-    case "ringing":
-      if (!call || call.role !== "caller") { send({ t: "hangup", callId: m.callId }); return; } // cancelled before the server replied
-      call.id = m.callId; call.state = "calling";
-      $("callingNote").textContent = m.calleeOnline ? "Ringing on " + cap(m.to) + "'s intercom…" : cap(m.to) + "'s intercom isn't open — sending a Pushover alert…";
-      break;
-    case "notice": if (call && call.role === "caller") $("callingNote").textContent = m.msg; else toast(m.msg); break;
-    case "busy": resetCall(); toast("Line busy."); break;
-    case "answered": if (call && call.id === m.callId && call.role === "caller") beginMedia(true); break;
-    case "signal": if (call && call.id === m.callId) handleSignal(m.data); break;
-    case "ended":
-      if (!call || call.id !== m.callId) return;
-      const why = { declined: "Declined.", missed: "No answer.", cancelled: "Call cancelled.", hangup: "Call ended.", disconnected: "Call dropped.", gone: "That call has already ended." }[m.reason] || "Call ended.";
-      resetCall(); toast(why);
-      break;
-    case "error": toast(m.msg); resetCall(); break;
+function mergeMeta(meta){
+  const prev = msgs.get(meta.id);
+  const m = Object.assign(prev || { chunks: {} }, meta);
+  if (!prev || prev.n !== meta.n) lastActivity = Date.now();
+  if (prev && prev.heardLocal) m.heard = true;
+  msgs.set(m.id, m);
+  if (!prev && m.to === cfg.me && !m.heard && !firstSync) {
+    // a new incoming message, live
+    want[m.id] = want[m.id] || 0;
+    if (cfg.auto && armed) enqueue(m.id);
   }
+  refreshWant(m);
+}
+function have(m){ let n = 0; while (m.chunks[n] !== undefined) n++; return n; }
+function refreshWant(m){
+  if (!(m.id in want)) return;
+  const n = have(m);
+  if (m.final && n >= m.n) delete want[m.id]; else want[m.id] = n;
+}
+function onFirstSync(){
+  const unheard = [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard);
+  if (!unheard.length) return;
+  if (armed && (cfg.auto || launchPlay)) unheard.forEach((m) => play(m.id));
+  launchPlay = false;
 }
 
-async function getMic(){
-  if (localStream) return localStream;
-  localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
-  return localStream;
+// ---- player: schedules each decoded piece back to back on the audio clock ----
+function enqueue(id){ if (playing && playing.id === id) return; if (!playQueue.includes(id)) playQueue.push(id); pump(); }
+function play(id, replay){
+  const m = msgs.get(id); if (!m) return;
+  if (have(m) < m.n || !m.final) want[id] = have(m);
+  if (replay && playing && playing.id === id) return;
+  playQueue = playQueue.filter((x) => x !== id);
+  if (replay) playQueue.unshift(id); else playQueue.push(id);
+  if (!polling) pollLoop();
+  pump();
 }
-
-async function placeCall(peer){
-  if (call) return;
-  unlockAudio(); armed = true;
-  try { await getMic(); } catch { toast("Microphone permission is needed to call."); return; }
-  call = { id: null, peer, role: "caller", state: "calling" };
-  $("callingTo").textContent = cap(peer); $("callingNote").textContent = "";
-  show("calling");
-  send({ t: "call", to: peer });
-}
-
-async function answer(){
-  if (!call || call.state !== "ringing") return;
-  stopRingtone(); unlockAudio(); armed = true;
-  try { await getMic(); } catch { toast("Microphone permission is needed to answer."); return; }
-  try { await beginMedia(false); } catch (e) { toast("Couldn't start audio: " + e.message); hangup(); return; }
-  send({ t: "answer", callId: call.id }); // caller sends the offer once we've said yes
-}
-
-async function beginMedia(isCaller){
-  call.state = "active";
-  $("incallWith").textContent = cap(call.peer); $("incallState").textContent = "Connecting…";
-  $("btnMute").textContent = "Mute"; muted = false;
-  show("incall");
-  const r = await fetch(cfg.w.replace(/\/$/, "") + "/turn", { headers: { Authorization: "Bearer " + cfg.k } });
-  const d = await r.json();
-  if (!r.ok) throw new Error(d.error || "TURN unavailable");
-  // relay-only: media goes exclusively through TURN-over-TLS on 443
-  pc = new RTCPeerConnection({ iceServers: d.iceServers, iceTransportPolicy: "relay" });
-  localStream.getTracks().forEach((t) => { t.enabled = true; pc.addTrack(t, localStream); });
-  pc.ontrack = (e) => { const a = $("remote"); a.srcObject = e.streams[0]; a.play().catch(() => {}); };
-  pc.onicecandidate = (e) => { if (e.candidate) send({ t: "signal", callId: call && call.id, data: { ice: e.candidate.toJSON() } }); };
-  pc.onconnectionstatechange = () => {
-    const s = pc && pc.connectionState;
-    if (s === "connected") { $("incallState").textContent = "Connected"; if (!callStart) startTimer(); }
-    else if (s === "disconnected") $("incallState").textContent = "Reconnecting…";
-    else if (s === "failed") { toast("Connection failed."); hangup(); }
-  };
-  if (isCaller) {
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    send({ t: "signal", callId: call.id, data: { sdp: pc.localDescription.toJSON() } });
-  }
-  const queued = pendingSignals; pendingSignals = [];
-  for (const s of queued) await handleSignal(s);
-}
-
-async function handleSignal(data){
-  if (!pc) { pendingSignals.push(data); return; }
-  try {
-    if (data.sdp) {
-      await pc.setRemoteDescription(data.sdp);
-      if (data.sdp.type === "offer") {
-        const ans = await pc.createAnswer();
-        await pc.setLocalDescription(ans);
-        send({ t: "signal", callId: call.id, data: { sdp: pc.localDescription.toJSON() } });
-      }
-      for (const c of pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {});
-    } else if (data.ice) {
-      if (pc.remoteDescription) await pc.addIceCandidate(data.ice).catch(() => {});
-      else pendingIce.push(data.ice);
+function pump(){
+  if (!ctx || !armed) { renderBanner(); return; }
+  if (!playing && playQueue.length) {
+    const id = playQueue.shift(), m = msgs.get(id);
+    if (m) {
+      playing = { id, nextSeq: 0, playhead: 0, endAt: 0, started: false };
+      if (m.to === cfg.me) showIncoming(m);
     }
-  } catch (e) { console.warn(e); }
+  }
+  if (!playing) { renderBanner(); return; }
+  const m = msgs.get(playing.id);
+  // Live message: wait for ~0.8 s of audio before starting, so short network hiccups don't stutter.
+  if (!playing.started) {
+    const buffered = have(m);
+    if (!(buffered >= 2 || (m.final && buffered >= m.n))) return;
+    playing.playhead = ctx.currentTime + 0.08; playing.started = true;
+  }
+  while (m.chunks[playing.nextSeq] !== undefined) {
+    const u8 = b64dec(m.chunks[playing.nextSeq++]);
+    if (!u8.length) continue;
+    const pcm = new Float32Array(u8.length); for (let i = 0; i < u8.length; i++) pcm[i] = MU[u8[i]];
+    const buf = upsample(pcm);
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+    if (playing.playhead < ctx.currentTime + 0.02) playing.playhead = ctx.currentTime + 0.15; // ran dry: re-buffer a little
+    src.start(playing.playhead); playing.playhead += buf.duration; playing.endAt = playing.playhead;
+  }
+  if (m.final && playing.nextSeq >= m.n) {
+    const p = playing, wait = Math.max(0, (p.endAt - ctx.currentTime) * 1000);
+    setTimeout(() => {
+      if (playing !== p) return;
+      if (m.to === cfg.me && !m.heard) { m.heard = m.heardLocal = true; heardOut.push(m.id); }
+      chirp(false); playing = null; hideIncoming(); renderList(); pump();
+    }, wait + 60);
+    playing.done = true;
+  }
+  renderBanner();
 }
-
-function startTimer(){
-  callStart = Date.now();
-  timerInt = setInterval(() => {
-    const s = Math.floor((Date.now() - callStart) / 1000);
-    $("incallTimer").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-  }, 1000);
+setInterval(() => { if (playing && !playing.done) pump(); }, 200);
+function upsample(pcm){
+  const outRate = ctx.sampleRate, n = Math.floor(pcm.length * outRate / RATE);
+  const buf = ctx.createBuffer(1, n, outRate), out = buf.getChannelData(0), step = RATE / outRate;
+  for (let i = 0; i < n; i++) { const x = i * step, a = Math.floor(x), f = x - a; out[i] = pcm[a] * (1 - f) + (pcm[Math.min(a + 1, pcm.length - 1)]) * f; }
+  return buf;
 }
+function showIncoming(m){ $("incomingText").textContent = cap(m.from); $("incoming").classList.remove("hidden"); }
+function hideIncoming(){ $("incoming").classList.add("hidden"); }
 
-function hangup(){ if (call && call.id) send({ t: "hangup", callId: call.id }); resetCall(); }
-function decline(){ if (call) send({ t: "decline", callId: call.id }); resetCall(); }
-
-function resetCall(){
-  stopRingtone();
-  clearInterval(timerInt); timerInt = null; callStart = 0; $("incallTimer").textContent = "0:00";
-  try { pc && pc.close(); } catch {} pc = null;
-  pendingSignals = []; pendingIce = [];
-  if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
-  $("remote").srcObject = null;
-  call = null;
-  show(armed ? null : "start");
+// ================================================================ UI
+function others(){ return (cfg.users || ["jake", "emily"]).filter((u) => u !== cfg.me); }
+function currentPeer(){ const o = others(); return o.includes(cfg.peer) ? cfg.peer : o[0]; }
+function renderPeer(){
+  const o = others(), p = currentPeer(), on = online.includes(p);
+  $("peerName").textContent = cap(p || "—");
+  $("peerDot").classList.toggle("on", on);
+  $("peerSub").textContent = on ? "listening" : "away — gets a Pushover alert";
+  const sel = $("peerSel");
+  sel.classList.toggle("hidden", o.length < 2);
+  if (sel.options.length !== o.length) { sel.innerHTML = o.map((u) => `<option value="${u}">To ${cap(u)}</option>`).join(""); }
+  sel.value = p;
 }
+$("peerSel").onchange = (e) => { cfg.peer = e.target.value; saveCfg(); renderPeer(); };
 
-// ---------------------------------------------------------------- UI
-function renderPeople(){
-  const others = (presence.users || []).filter((u) => u !== cfg.me);
-  const box = $("people"); box.innerHTML = "";
-  for (const u of others) {
-    const on = (presence.online || []).includes(u);
-    const el = document.createElement("div"); el.className = "person";
-    el.innerHTML = `<div class="name"><span class="dot ${on ? "on" : ""}"></span>${cap(u)}</div>
-      <div class="state">${on ? "Intercom open — rings right away" : "Not open — will get a Pushover alert"}</div>
-      <button class="go">Call ${cap(u)}</button>`;
-    el.querySelector("button").onclick = () => placeCall(u);
+function renderBanner(){
+  const unheard = [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard && !(playing && playing.id === m.id) && !playQueue.includes(m.id));
+  const show = unheard.length > 0 && !(cfg.auto && armed);
+  $("newBanner").classList.toggle("hidden", !show);
+  if (show) $("newText").textContent = unheard.length === 1 ? `New voice message from ${cap(unheard[0].from)}` : `${unheard.length} new voice messages`;
+}
+$("btnPlayNew").onclick = () => {
+  unlockAudio();
+  [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard).sort((a, b) => a.at - b.at).forEach((m) => play(m.id));
+};
+
+function renderList(){
+  const list = [...msgs.values()].sort((a, b) => b.at - a.at).slice(0, 30);
+  const box = $("list");
+  if (!list.length) { box.innerHTML = '<div class="empty">No messages yet.</div>'; return; }
+  box.innerHTML = "";
+  for (const m of list) {
+    const mine = m.from === cfg.me, el = document.createElement("div");
+    el.className = "msg" + (!mine && !m.heard ? " unheard" : "");
+    const live = !m.final;
+    el.innerHTML = `<div class="grow"><div class="who">${mine ? "You → " + cap(m.to) : cap(m.from)}</div>
+      <div class="meta">${fmtTime(m.at)} · ${live ? "live…" : fmtDur(m.ms)}${!mine && !m.heard ? " · new" : ""}</div></div>
+      <button>▶︎ Play</button>`;
+    el.querySelector("button").onclick = () => { unlockAudio(); play(m.id, true); };
     box.appendChild(el);
   }
-  const sel = $("aTo"), cur = sel.value; sel.innerHTML = "";
-  for (const u of others) { const o = document.createElement("option"); o.value = u; o.textContent = "To " + cap(u); sel.appendChild(o); }
-  if (cur) sel.value = cur;
+}
+function addLocalSent(t, ms){
+  const m = msgs.get(t.id) || { id: t.id, from: cfg.me, to: t.to, at: t.started, n: t.seq, final: true, ms, heard: true, chunks: {} };
+  m.final = true; m.ms = ms; msgs.set(t.id, m); renderList();
 }
 
 $("aSend").onclick = async () => {
@@ -423,49 +521,47 @@ $("aSend").onclick = async () => {
   if (!message) { toast("Type a message first."); return; }
   $("aSend").disabled = true;
   try {
-    const r = await fetch(cfg.w.replace(/\/$/, "") + "/alert", {
-      method: "POST",
+    const r = await fetch(base() + "/alert", { method: "POST",
       headers: { Authorization: "Bearer " + cfg.k, "content-type": "application/json" },
-      body: JSON.stringify({ from: cfg.me, to: $("aTo").value, priority: Number($("aPri").value), message })
-    });
+      body: JSON.stringify({ from: cfg.me, to: currentPeer(), priority: Number($("aPri").value), message }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
-    $("aMsg").value = ""; toast("Alert sent to " + cap($("aTo").value) + ".");
+    $("aMsg").value = ""; toast("Alert sent to " + cap(currentPeer()) + ".");
   } catch (e) { toast("Alert failed: " + e.message, 6000); }
   $("aSend").disabled = false;
 };
 
-$("btnStart").onclick = async () => {
-  unlockAudio(); armed = true; keepAwake();
-  try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); } catch {}
-  show(null);
+$("btnStart").onclick = () => {
+  unlockAudio(); keepAwake();
+  $("start").classList.add("hidden");
+  const unheard = [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard).sort((a, b) => a.at - b.at);
+  if (cfg.auto || launchPlay) unheard.forEach((m) => play(m.id));
+  launchPlay = false;
+  renderBanner();
 };
-$("btnAnswer").onclick = answer;
-$("btnDecline").onclick = decline;
-$("btnCancel").onclick = hangup;
-$("btnHang").onclick = hangup;
-$("btnMute").onclick = () => {
-  muted = !muted;
-  if (localStream) localStream.getAudioTracks().forEach((t) => (t.enabled = !muted));
-  $("btnMute").textContent = muted ? "Unmute" : "Mute";
-};
-$("optAuto").onchange = (e) => { cfg.auto = e.target.checked; saveCfg(); };
+$("optAuto").onchange = (e) => { cfg.auto = e.target.checked; saveCfg(); renderBanner(); };
 $("optWake").onchange = (e) => { cfg.wake = e.target.checked; saveCfg(); if (cfg.wake) keepAwake(); else if (wakeLock) wakeLock.release().catch(() => {}); };
 $("btnSettings").onclick = () => openSetup();
 
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") { keepAwake(); pollLoop(); }
+  else if (tx) stopTalk();
+});
+
 function openSetup(){
   $("sWorker").value = cfg.w; $("sKey").value = cfg.k; $("sMe").value = cfg.me;
-  $("app").classList.add("hidden"); $("setup").classList.remove("hidden"); show(null);
+  $("app").classList.add("hidden"); $("setup").classList.remove("hidden"); $("start").classList.add("hidden");
 }
 $("sSave").onclick = async () => {
   const w = $("sWorker").value.trim().replace(/\/$/, ""), k = $("sKey").value, me = $("sMe").value.trim().toLowerCase();
   if (!/^https:\/\//.test(w) || !k || !me) { $("sErr").textContent = "All three fields are required (address must start with https://)."; return; }
   $("sErr").textContent = "Checking…";
   try {
-    const r = await fetch(w + "/turn", { headers: { Authorization: "Bearer " + k } });
+    const r = await fetch(w + "/rx", { method: "POST", headers: { Authorization: "Bearer " + k, "content-type": "application/json" }, body: JSON.stringify({ me, since: Date.now() }) });
     if (r.status === 401) throw new Error("House key is wrong.");
-    if (!r.ok) throw new Error("Server answered " + r.status + " — TURN may not be configured yet.");
-  } catch (e) { $("sErr").textContent = e.message.includes("fetch") ? "Can't reach that address." : e.message; return; }
+    if (r.status === 400) throw new Error(`"${me}" isn't in the USERS list on the server.`);
+    if (!r.ok) throw new Error("Server answered " + r.status + ".");
+  } catch (e) { $("sErr").textContent = /fetch|network|load/i.test(e.message) ? "Can't reach that address." : e.message; return; }
   cfg.w = w; cfg.k = k; cfg.me = me; saveCfg();
   $("sErr").textContent = "";
   boot();
@@ -475,9 +571,10 @@ function boot(){
   if (!cfg.w || !cfg.k || !cfg.me) { openSetup(); return; }
   $("setup").classList.add("hidden"); $("app").classList.remove("hidden");
   $("optAuto").checked = !!cfg.auto; $("optWake").checked = !!cfg.wake;
-  // Opened from a Pushover "Answer" link: skip the Start screen; the Answer tap unlocks audio.
-  show(launchCallId ? null : "start");
-  pollLoop();
+  $("startSub").textContent = launchPlay ? "Tap to play your new message." : "Tap to start — turns on the speaker.";
+  $("start").classList.toggle("hidden", armed);
+  renderPeer();
+  firstSync = true; since = 0; pollLoop();
 }
 boot();
 </script>
