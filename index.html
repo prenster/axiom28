@@ -48,6 +48,8 @@
     animation:pulse 1.2s ease-in-out infinite}
   #ptt.wait{opacity:.7}
   @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(229,72,77,.55)}50%{box-shadow:0 0 0 22px rgba(229,72,77,0)}}
+  #meter{width:min(62vw,260px);height:6px;border-radius:3px;background:#2a2d33;overflow:hidden}
+  #meterFill{display:block;height:100%;background:var(--green);transform-origin:left;transform:scaleX(0);transition:transform .05s linear}
   #pttHint{color:var(--dim);font-size:14px;text-align:center}
   #incoming{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:16px;background:#0f3d24;
     font-size:22px;font-weight:700;margin-bottom:18px;animation:glow 1s ease-in-out infinite alternate}
@@ -99,6 +101,7 @@
     <input id="sMe" placeholder="emily" autocapitalize="off" autocorrect="off" spellcheck="false">
     <div class="row" style="margin-top:18px"><button class="primary grow" id="sSave">Save</button></div>
     <p class="note" id="sErr"></p>
+    <p class="note" id="verNote"></p>
   </div>
 </main>
 
@@ -108,6 +111,8 @@
     <div class="grow">
       <h1>Intercom</h1>
       <div class="status"><span class="dot" id="connDot"></span><span id="connText">Connecting…</span></div>
+      <div class="status" style="margin-top:6px"><span class="dot" id="micDot"></span>Mic&nbsp;&nbsp;<span class="dot" id="spkDot"></span>Speaker
+        <button class="linkish" id="btnReconnect" style="margin-left:6px">Reconnect audio</button></div>
     </div>
     <button class="linkish" id="btnSettings">Settings</button>
   </div>
@@ -123,6 +128,7 @@
     </div>
     <div class="ptt-wrap">
       <button id="ptt">Hold<br>to talk</button>
+      <div id="meter"><i id="meterFill"></i></div>
       <div id="pttHint">Hold while you talk, or tap once to start and tap again to send.</div>
     </div>
   </div>
@@ -150,20 +156,22 @@
     <h2>This device</h2>
     <div class="toggle"><span>Play incoming messages automatically</span><input type="checkbox" id="optAuto"></div>
     <div class="toggle"><span>Keep screen awake while open</span><input type="checkbox" id="optWake"></div>
-    <p class="note">The browser needs one tap on “Start” each time the page opens before it can use the speaker and microphone.</p>
+    <p class="note">The page keeps the microphone open while it's on screen, so the iPad's orange mic dot stays lit, but it only sends audio while you hold the button. The green bar under the button shows the mic is hearing you. If Mic or Speaker goes grey, tap <b>Reconnect audio</b>.</p>
   </div>
 </main>
 
 <div id="start" class="overlay hidden">
   <div class="big">Intercom</div>
-  <div class="small" id="startSub">Tap to start — turns on the speaker.</div>
-  <button class="go" id="btnStart">Start</button>
+  <div class="small" id="startSub">Tap to connect the microphone and speaker.</div>
+  <button class="go" id="btnStart">Connect</button>
 </div>
 
 <div id="toast"></div>
 
 <script>
 "use strict";
+// Bump on every release. Open pages compare this with the copy on GitHub and update themselves.
+const VERSION = "2026-12-08.1";
 // ================================================================ config
 const $ = (id) => document.getElementById(id);
 const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
@@ -202,21 +210,113 @@ function api(path, body, extra = {}){
 function fmtDur(ms){ const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 function fmtTime(t){ return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
 
-// ================================================================ audio core
-// 16 kHz mono, 8-bit µ-law (telephone-grade, 16 KB/s), cut into 0.4 s pieces.
+// ================================================================ audio engine
+// iPadOS rules this works around:
+//  • Sound can only start after a tap, and the page's audio is put to sleep when it's hidden.
+//  • While the microphone is live, the page may play sound without further taps.
+// So one "Connect" tap opens the mic FIRST, then the audio engine, and both stay live while
+// the page is on screen. A watchdog checks them every second; if either dies it asks for a
+// reconnect tap rather than failing silently.
 const RATE = 16000, CHUNK_MS = 400;
-let ctx = null, armed = false, wakeLock = null;
-function unlockAudio(){
-  try {
-    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state === "suspended") ctx.resume();
-    // play one silent sample: some iPadOS versions need it to fully unlock output
-    const b = ctx.createBuffer(1, 1, ctx.sampleRate), s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start();
-  } catch {}
-  armed = true;
+let ctx = null, micStream = null, micSrc = null, proc = null;
+let lastSampleAt = 0, level = 0, connecting = null, wakeLock = null, badChecks = 0, everConnected = false;
+const AC = window.AudioContext || window.webkitAudioContext;
+
+function micLive(){ const t = micStream && micStream.getAudioTracks()[0]; return !!(t && t.readyState === "live" && !t.muted); }
+function spkLive(){ return !!ctx && ctx.state === "running"; }
+function audioOk(){ return spkLive() && micLive() && Date.now() - lastSampleAt < 1500; }
+
+function connectAudio(){
+  if (connecting) return connecting;
+  // inside a tap, nudge an existing engine awake synchronously (iPadOS wants it in the tap itself)
+  if (ctx && ctx.state !== "running") { try { ctx.resume(); } catch {} }
+  connecting = (async () => {
+    try {
+      if (!micLive()) {
+        teardownMic();
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+        micStream.getAudioTracks()[0].addEventListener("ended", updateAudioUI);
+        micStream.getAudioTracks()[0].addEventListener("mute", updateAudioUI);
+      }
+      if (!ctx || ctx.state === "closed") { ctx = new AC(); proc = null; }
+      if (ctx.state !== "running") { try { await ctx.resume(); } catch {} }
+      if (ctx.state !== "running") { // stuck engine: replace it
+        try { ctx.close(); } catch {}
+        ctx = new AC(); proc = null;
+        try { await ctx.resume(); } catch {}
+      }
+      if (!proc || !micSrc || micSrc.mediaStream !== micStream) attachMic();
+      lastSampleAt = Date.now();
+      return spkLive();
+    } catch (e) {
+      toast(e && e.name === "NotAllowedError" ? "Microphone is blocked — allow it in Settings → Safari → Microphone." : "Couldn't start audio: " + (e && e.message || e), 6000);
+      return false;
+    } finally { connecting = null; updateAudioUI(); }
+  })();
+  return connecting;
 }
+function attachMic(){
+  try { proc && proc.disconnect(); micSrc && micSrc.disconnect(); } catch {}
+  micSrc = ctx.createMediaStreamSource(micStream);
+  proc = ctx.createScriptProcessor(2048, 1, 1);
+  const sink = ctx.createGain(); sink.gain.value = 0; // keeps the processor running without feedback
+  micSrc.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
+  proc.onaudioprocess = (e) => {
+    const d = e.inputBuffer.getChannelData(0);
+    lastSampleAt = Date.now();
+    let sum = 0; for (let i = 0; i < d.length; i += 8) sum += d[i] * d[i];
+    level = Math.min(1, Math.sqrt(sum / (d.length / 8)) * 8);
+    if (tx && !tx.stopped) take(d);
+  };
+}
+function teardownMic(){
+  try { proc && proc.disconnect(); micSrc && micSrc.disconnect(); } catch {}
+  if (micStream) micStream.getTracks().forEach((t) => t.stop());
+  micStream = micSrc = proc = null;
+}
+function sleepAudio(){ // page hidden: release everything cleanly so nothing plays late
+  if (tx) stopTalk();
+  stopPlayback(true);
+  teardownMic();
+  if (ctx) { try { ctx.close(); } catch {} ctx = null; }
+  updateAudioUI();
+}
+function updateAudioUI(){
+  $("micDot").classList.toggle("on", micLive());
+  $("spkDot").classList.toggle("on", spkLive());
+}
+// watchdog
+setInterval(() => {
+  updateAudioUI();
+  if (document.visibilityState !== "visible" || $("app").classList.contains("hidden") || connecting) return;
+  badChecks = audioOk() ? 0 : badChecks + 1;
+  if (badChecks >= 2) showConnect(everConnected);
+}, 1000);
+// level meter
+(function meter(){
+  const f = $("meterFill");
+  if (f) f.style.transform = `scaleX(${micLive() ? Math.max(0.02, level) : 0})`;
+  level *= 0.85;
+  requestAnimationFrame(meter);
+})();
+
+function showConnect(reconnect){
+  $("startSub").textContent = reconnect ? "Audio went to sleep — tap to reconnect the microphone and speaker."
+    : launchPlay ? "Tap to connect and play your new message." : "Tap to connect the microphone and speaker.";
+  $("btnStart").textContent = reconnect ? "Reconnect" : "Connect";
+  $("start").classList.remove("hidden");
+}
+async function connectTap(){
+  const ok = await connectAudio();
+  if (!ok) { showConnect(true); return false; }
+  badChecks = 0; everConnected = true;
+  $("start").classList.add("hidden");
+  keepAwake();
+  return true;
+}
+
 function chirp(up){
-  if (!ctx) return;
+  if (!spkLive()) return;
   const t = ctx.currentTime + 0.01, o = ctx.createOscillator(), g = ctx.createGain();
   o.type = "sine"; o.frequency.setValueAtTime(up ? 900 : 1300, t); o.frequency.linearRampToValueAtTime(up ? 1300 : 900, t + 0.09);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
@@ -243,29 +343,9 @@ async function keepAwake(){
 }
 
 // ================================================================ talking (send)
-let micStream = null, micSrc = null, proc = null, micIdleTimer = null;
-let tx = null; // { id, to, seq, inBuf: Float32Array, pos, out: [], started, flushTimer, latched }
+let tx = null; // { id, to, seq, inBuf, pos, out, started, flushTimer, latched, stopped }
 let sendChain = Promise.resolve();
 
-async function ensureMic(){
-  clearTimeout(micIdleTimer);
-  if (micStream && micStream.active) return;
-  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-  micSrc = ctx.createMediaStreamSource(micStream);
-  proc = ctx.createScriptProcessor(2048, 1, 1);
-  const mute = ctx.createGain(); mute.gain.value = 0;
-  micSrc.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
-  proc.onaudioprocess = (e) => { if (tx && !tx.stopped) take(e.inputBuffer.getChannelData(0)); };
-}
-function releaseMicSoon(){ // turn the mic off (and the iPad's mic indicator) after a minute idle
-  clearTimeout(micIdleTimer);
-  micIdleTimer = setTimeout(() => {
-    if (tx) return;
-    try { proc.disconnect(); micSrc.disconnect(); } catch {}
-    if (micStream) micStream.getTracks().forEach((t) => t.stop());
-    micStream = micSrc = proc = null;
-  }, 60000);
-}
 // Downsample whatever the device records at (usually 48 kHz) to 16 kHz with a box filter.
 function take(input){
   const ratio = ctx.sampleRate / RATE;
@@ -296,21 +376,24 @@ async function startTalk(latched){
   if (tx) return;
   const to = currentPeer();
   if (!to) { toast("Nobody to talk to yet."); return; }
-  unlockAudio();
-  const btn = $("ptt"); btn.classList.add("wait"); btn.innerHTML = "…";
   lastActivity = Date.now();
   const myTx = tx = { id: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)), to, seq: 0,
     inBuf: new Float32Array(0), pos: 0, out: [], started: 0, latched, stopped: true, releasedEarly: false };
-  try { await ensureMic(); }
-  catch { tx = null; resetBtn(); toast("Microphone permission is needed to talk."); return; }
-  if (tx !== myTx) return;
-  if (myTx.releasedEarly) { tx = null; resetBtn(); return; }
-  chirp(true);
+  if (!audioOk()) {
+    $("ptt").classList.add("wait"); $("ptt").innerHTML = "Connecting…";
+    const ok = await connectAudio();
+    if (tx !== myTx) return;
+    if (!ok || myTx.releasedEarly) { tx = null; resetBtn(); if (!ok) showConnect(true); return; }
+  }
   myTx.started = Date.now(); myTx.stopped = false;
-  btn.classList.remove("wait"); btn.classList.add("live");
+  chirp(true);
+  const btn = $("ptt"); btn.classList.remove("wait"); btn.classList.add("live");
   myTx.flushTimer = setInterval(() => {
     if (tx !== myTx) return;
     btn.innerHTML = "Talking<br>" + fmtDur(Date.now() - myTx.started);
+    if (Date.now() - lastSampleAt > 900) { // mic stopped delivering mid-message
+      stopTalk(); toast("The microphone stopped — tap Reconnect and try again.", 5000); showConnect(true); return;
+    }
     if (Date.now() - myTx.started > 120000) { stopTalk(); toast("Two-minute limit — sent."); return; }
     if (myTx.out.length) flush(false);
   }, CHUNK_MS);
@@ -321,7 +404,8 @@ function stopTalk(){
   const t = tx; t.stopped = true; clearInterval(t.flushTimer);
   const ms = Date.now() - t.started;
   flush(true);
-  tx = null; resetBtn(); chirp(false); releaseMicSoon();
+  tx = null; resetBtn(); chirp(false);
+  $("pttHint").textContent = "Hold while you talk, or tap once to start and tap again to send.";
   addLocalSent(t, ms);
 }
 function resetBtn(){ const b = $("ptt"); b.classList.remove("live", "wait"); b.innerHTML = "Hold<br>to talk"; }
@@ -379,7 +463,7 @@ async function pollLoop(){
     // Poll fast while audio is streaming in; 1.5 s when idle; 3 s after 10 quiet minutes
     // (keeps a screen left on all day well inside Cloudflare's free daily request allowance).
     const quiet = Date.now() - lastActivity > 600000;
-    await sleep(Object.keys(want).length ? 250 : quiet ? 3000 : 1500);
+    await sleep(Object.keys(want).length ? 250 : quiet ? 3000 : 1000);
   }
   polling = false;
 }
@@ -394,7 +478,7 @@ function mergeMeta(meta){
   if (!prev && m.to === cfg.me && !m.heard && !firstSync) {
     // a new incoming message, live
     want[m.id] = want[m.id] || 0;
-    if (cfg.auto && armed) enqueue(m.id);
+    if (cfg.auto && spkLive()) enqueue(m.id);
   }
   refreshWant(m);
 }
@@ -407,23 +491,30 @@ function refreshWant(m){
 function onFirstSync(){
   const unheard = [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard);
   if (!unheard.length) return;
-  if (armed && (cfg.auto || launchPlay)) unheard.forEach((m) => play(m.id));
+  if (spkLive() && (cfg.auto || launchPlay)) unheard.forEach((m) => play(m.id));
   launchPlay = false;
 }
 
 // ---- player: schedules each decoded piece back to back on the audio clock ----
 function enqueue(id){ if (playing && playing.id === id) return; if (!playQueue.includes(id)) playQueue.push(id); pump(); }
+let sources = [];
+function stopPlayback(requeue){
+  for (const s of sources) { try { s.stop(); } catch {} }
+  sources = [];
+  if (playing && requeue) { const m = msgs.get(playing.id); if (m && m.to === cfg.me && !m.heard) playQueue.unshift(playing.id); }
+  playing = null; hideIncoming();
+}
 function play(id, replay){
   const m = msgs.get(id); if (!m) return;
   if (have(m) < m.n || !m.final) want[id] = have(m);
-  if (replay && playing && playing.id === id) return;
+  if (replay) stopPlayback(false); // Play always means "play this now"
   playQueue = playQueue.filter((x) => x !== id);
   if (replay) playQueue.unshift(id); else playQueue.push(id);
   if (!polling) pollLoop();
   pump();
 }
 function pump(){
-  if (!ctx || !armed) { renderBanner(); return; }
+  if (!spkLive()) { renderBanner(); return; }
   if (!playing && playQueue.length) {
     const id = playQueue.shift(), m = msgs.get(id);
     if (m) {
@@ -433,11 +524,10 @@ function pump(){
   }
   if (!playing) { renderBanner(); return; }
   const m = msgs.get(playing.id);
-  // Live message: wait for ~0.8 s of audio before starting, so short network hiccups don't stutter.
+  // Start as soon as the first piece is here; a live message gets a 0.35 s cushion against hiccups.
   if (!playing.started) {
-    const buffered = have(m);
-    if (!(buffered >= 2 || (m.final && buffered >= m.n))) return;
-    playing.playhead = ctx.currentTime + 0.08; playing.started = true;
+    if (!have(m)) return;
+    playing.playhead = ctx.currentTime + (m.final ? 0.05 : 0.35); playing.started = true;
   }
   while (m.chunks[playing.nextSeq] !== undefined) {
     const u8 = b64dec(m.chunks[playing.nextSeq++]);
@@ -445,7 +535,9 @@ function pump(){
     const pcm = new Float32Array(u8.length); for (let i = 0; i < u8.length; i++) pcm[i] = MU[u8[i]];
     const buf = upsample(pcm);
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
-    if (playing.playhead < ctx.currentTime + 0.02) playing.playhead = ctx.currentTime + 0.15; // ran dry: re-buffer a little
+    src.onended = () => { sources = sources.filter((x) => x !== src); };
+    sources.push(src);
+    if (playing.playhead < ctx.currentTime + 0.02) playing.playhead = ctx.currentTime + 0.2; // ran dry: re-buffer a little
     src.start(playing.playhead); playing.playhead += buf.duration; playing.endAt = playing.playhead;
   }
   if (m.final && playing.nextSeq >= m.n) {
@@ -486,12 +578,12 @@ $("peerSel").onchange = (e) => { cfg.peer = e.target.value; saveCfg(); renderPee
 
 function renderBanner(){
   const unheard = [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard && !(playing && playing.id === m.id) && !playQueue.includes(m.id));
-  const show = unheard.length > 0 && !(cfg.auto && armed);
+  const show = unheard.length > 0 && !(cfg.auto && spkLive());
   $("newBanner").classList.toggle("hidden", !show);
   if (show) $("newText").textContent = unheard.length === 1 ? `New voice message from ${cap(unheard[0].from)}` : `${unheard.length} new voice messages`;
 }
-$("btnPlayNew").onclick = () => {
-  unlockAudio();
+$("btnPlayNew").onclick = async () => {
+  if (!audioOk() && !(await connectTap())) return;
   [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard).sort((a, b) => a.at - b.at).forEach((m) => play(m.id));
 };
 
@@ -507,7 +599,7 @@ function renderList(){
     el.innerHTML = `<div class="grow"><div class="who">${mine ? "You → " + cap(m.to) : cap(m.from)}</div>
       <div class="meta">${fmtTime(m.at)} · ${live ? "live…" : fmtDur(m.ms)}${!mine && !m.heard ? " · new" : ""}</div></div>
       <button>▶︎ Play</button>`;
-    el.querySelector("button").onclick = () => { unlockAudio(); play(m.id, true); };
+    el.querySelector("button").onclick = async () => { if (!audioOk() && !(await connectTap())) return; play(m.id, true); };
     box.appendChild(el);
   }
 }
@@ -531,24 +623,32 @@ $("aSend").onclick = async () => {
   $("aSend").disabled = false;
 };
 
-$("btnStart").onclick = () => {
-  unlockAudio(); keepAwake();
-  $("start").classList.add("hidden");
+$("btnStart").onclick = async () => {
+  if (!(await connectTap())) return;
   const unheard = [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard).sort((a, b) => a.at - b.at);
   if (cfg.auto || launchPlay) unheard.forEach((m) => play(m.id));
   launchPlay = false;
   renderBanner();
 };
+$("btnReconnect").onclick = async () => { sleepAudio(); await connectTap(); };
 $("optAuto").onchange = (e) => { cfg.auto = e.target.checked; saveCfg(); renderBanner(); };
 $("optWake").onchange = (e) => { cfg.wake = e.target.checked; saveCfg(); if (cfg.wake) keepAwake(); else if (wakeLock) wakeLock.release().catch(() => {}); };
 $("btnSettings").onclick = () => openSetup();
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") { keepAwake(); pollLoop(); }
-  else if (tx) stopTalk();
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible") {
+    if (await checkUpdate()) return; // a newer version is out: reload into it first
+    keepAwake(); pollLoop();
+    if ($("app").classList.contains("hidden")) return;
+    // try to come back without a tap (works when the mic permission is remembered)
+    const ok = await connectAudio();
+    if (!ok || !spkLive()) showConnect(true); else { badChecks = 0; $("start").classList.add("hidden"); pump(); }
+  } else sleepAudio();
 });
+window.addEventListener("pagehide", sleepAudio);
 
 function openSetup(){
+  $("verNote").textContent = "Version " + VERSION;
   $("sWorker").value = cfg.w; $("sKey").value = cfg.k; $("sMe").value = cfg.me;
   $("app").classList.add("hidden"); $("setup").classList.remove("hidden"); $("start").classList.add("hidden");
 }
@@ -567,12 +667,33 @@ $("sSave").onclick = async () => {
   boot();
 };
 
+// ================================================================ self-update
+// Settings live in this browser's storage, so a reload never loses them.
+let updateReady = false;
+async function remoteVersion(){
+  try {
+    const r = await fetch(location.pathname + "?v=" + Date.now(), { cache: "no-store" });
+    const m = (await r.text()).match(/const VERSION = "([^"]+)"/);
+    return m ? m[1] : null;
+  } catch { return null; }
+}
+function busy(){ return !!tx || !!playing || playQueue.length > 0; }
+async function checkUpdate(){
+  const v = await remoteVersion();
+  if (!v || v === VERSION) return false;
+  updateReady = true;
+  if (!busy()) { location.reload(); return true; }
+  return false;
+}
+setInterval(() => { if (document.visibilityState === "visible") checkUpdate(); }, 5 * 60000);
+setInterval(() => { if (updateReady && !busy()) location.reload(); }, 3000);
+
 function boot(){
   if (!cfg.w || !cfg.k || !cfg.me) { openSetup(); return; }
   $("setup").classList.add("hidden"); $("app").classList.remove("hidden");
   $("optAuto").checked = !!cfg.auto; $("optWake").checked = !!cfg.wake;
-  $("startSub").textContent = launchPlay ? "Tap to play your new message." : "Tap to start — turns on the speaker.";
-  $("start").classList.toggle("hidden", armed);
+  if (audioOk()) $("start").classList.add("hidden"); else showConnect(false);
+  checkUpdate();
   renderPeer();
   firstSync = true; since = 0; pollLoop();
 }
