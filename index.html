@@ -172,7 +172,7 @@
 <script>
 "use strict";
 // Bump on every release. Open pages compare this with the copy on GitHub and update themselves.
-const VERSION = "2026-12-08.2";
+const VERSION = "2026-12-08.3";
 // ================================================================ config
 const $ = (id) => document.getElementById(id);
 const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
@@ -218,7 +218,7 @@ function fmtTime(t){ return new Date(t).toLocaleTimeString([], { hour: "numeric"
 // So one "Connect" tap opens the mic FIRST, then the audio engine, and both stay live while
 // the page is on screen. A watchdog checks them every second; if either dies it asks for a
 // reconnect tap rather than failing silently.
-const RATE = 16000, CHUNK_MS = 400;
+const RATE = 16000, CHUNK_MS = 250, MAX_TALK_MS = 10 * 60000;
 let ctx = null, micStream = null, micSrc = null, proc = null;
 let lastSampleAt = 0, level = 0, connecting = null, wakeLock = null, badChecks = 0, everConnected = false;
 const AC = window.AudioContext || window.webkitAudioContext;
@@ -365,13 +365,14 @@ function take(input){
 function flush(final){
   const bytes = Uint8Array.from(tx.out); tx.out = [];
   const piece = { me: cfg.me, to: tx.to, id: tx.id, seq: tx.seq++, final: !!final, data: b64enc(bytes), ms: Date.now() - tx.started };
-  sendChain = sendChain.then(async () => {
+  // Pieces go out in parallel (each is numbered, so order doesn't matter) to keep delay low.
+  (async () => {
     for (let attempt = 0; attempt < 3; attempt++) {
       try { const r = await api("/tx", piece); if (r.ok) return; } catch {}
-      await sleep(500 * (attempt + 1));
+      await sleep(400 * (attempt + 1));
     }
     toast("A piece of your message didn't send.");
-  });
+  })();
 }
 async function startTalk(latched){
   if (tx) return;
@@ -395,7 +396,7 @@ async function startTalk(latched){
     if (Date.now() - lastSampleAt > 900) { // mic stopped delivering mid-message
       stopTalk(); toast("The microphone stopped — tap Reconnect and try again.", 5000); showConnect(true); return;
     }
-    if (Date.now() - myTx.started > 120000) { stopTalk(); toast("Two-minute limit — sent."); return; }
+    if (Date.now() - myTx.started > MAX_TALK_MS) { stopTalk(); toast("Ten-minute limit — sent. Tap again to keep talking."); return; }
     if (myTx.out.length) flush(false);
   }, CHUNK_MS);
 }
@@ -436,10 +437,12 @@ let playQueue = [], playing = null; // playing = { id, nextSeq, playhead, endAt,
 async function pollLoop(){
   if (polling || !cfg.w || !cfg.k || !cfg.me) return;
   polling = true;
+  let t0 = 0, gotAudio = false;
   while (polling && document.visibilityState === "visible") {
     try {
       const heard = heardOut.splice(0);
-      const r = await api("/rx", { me: cfg.me, since, want, heard });
+      const live = Object.keys(want).length > 0; t0 = Date.now(); gotAudio = false;
+      const r = await api("/rx", { me: cfg.me, since, want, heard, wait: live ? 6000 : 0 });
       if (r.status === 401) { setConn("House key rejected — open Settings", false); await sleep(15000); continue; }
       if (!r.ok) { heardOut.push(...heard); throw new Error("HTTP " + r.status); }
       const d = await r.json();
@@ -447,6 +450,7 @@ async function pollLoop(){
       online = d.online || [];
       if (Array.isArray(d.users) && d.users.join() !== (cfg.users || []).join()) { cfg.users = d.users; saveCfg(); }
       for (const m of d.msgs || []) mergeMeta(m);
+      gotAudio = Object.values(d.chunks || {}).some((l) => l.length);
       for (const [id, list] of Object.entries(d.chunks || {})) {
         const m = msgs.get(id); if (!m) continue;
         for (const [seq, data] of list) m.chunks[seq] = data;
@@ -471,7 +475,10 @@ async function pollLoop(){
     // Poll fast while audio is streaming in; 1.5 s when idle; 3 s after 10 quiet minutes
     // (keeps a screen left on all day well inside Cloudflare's free daily request allowance).
     const quiet = Date.now() - lastActivity > 600000;
-    await sleep(Object.keys(want).length ? 250 : quiet ? 3000 : 1000);
+    // While audio is streaming in, the server holds each request until the next piece lands,
+    // so go straight back. Otherwise check every second (every 3 s after 10 quiet minutes).
+    if (!Object.keys(want).length) await sleep(quiet ? 3000 : 1000);
+    else if (!gotAudio && Date.now() - t0 < 150) await sleep(250); // server didn't hold the request (older Worker): don't spin
   }
   polling = false;
 }
@@ -532,10 +539,10 @@ function pump(){
   }
   if (!playing) { renderBanner(); return; }
   const m = msgs.get(playing.id);
-  // Start as soon as the first piece is here; a live message gets a 0.35 s cushion against hiccups.
+  // Start as soon as the first piece is here; a live message gets a 0.25 s cushion against hiccups.
   if (!playing.started) {
     if (!have(m)) return;
-    playing.playhead = ctx.currentTime + (m.final ? 0.05 : 0.35); playing.started = true;
+    playing.playhead = ctx.currentTime + (m.final ? 0.05 : 0.25); playing.started = true;
   }
   while (m.chunks[playing.nextSeq] !== undefined) {
     const u8 = b64dec(m.chunks[playing.nextSeq++]);
@@ -545,7 +552,7 @@ function pump(){
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
     src.onended = () => { sources = sources.filter((x) => x !== src); };
     sources.push(src);
-    if (playing.playhead < ctx.currentTime + 0.02) playing.playhead = ctx.currentTime + 0.2; // ran dry: re-buffer a little
+    if (playing.playhead < ctx.currentTime + 0.02) playing.playhead = ctx.currentTime + 0.15; // ran dry: re-buffer a little
     src.start(playing.playhead); playing.playhead += buf.duration; playing.endAt = playing.playhead;
   }
   if (m.final && playing.nextSeq >= m.n) {
