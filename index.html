@@ -135,6 +135,7 @@
 
   <div class="card">
     <h2>Recent</h2>
+    <p class="note" style="margin:-6px 0 12px">Messages delete themselves a minute after they’re played.</p>
     <div id="list"><div class="empty">No messages yet.</div></div>
   </div>
 
@@ -171,7 +172,7 @@
 <script>
 "use strict";
 // Bump on every release. Open pages compare this with the copy on GitHub and update themselves.
-const VERSION = "2026-12-08.1";
+const VERSION = "2026-12-08.2";
 // ================================================================ config
 const $ = (id) => document.getElementById(id);
 const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
@@ -450,6 +451,13 @@ async function pollLoop(){
         const m = msgs.get(id); if (!m) continue;
         for (const [seq, data] of list) m.chunks[seq] = data;
         refreshWant(m);
+      }
+      if (Array.isArray(d.ids)) { // drop messages the server has deleted
+        const live = new Set(d.ids);
+        for (const id of [...msgs.keys()]) {
+          if (live.has(id) || (tx && tx.id === id) || (playing && playing.id === id)) continue;
+          msgs.delete(id); delete want[id]; playQueue = playQueue.filter((x) => x !== id);
+        }
       }
       since = d.now;
       if (firstSync) { firstSync = false; onFirstSync(); }
