@@ -125,6 +125,7 @@
     <div class="row">
       <div class="peer grow"><span class="dot" id="peerDot"></span><span id="peerName">—</span><span class="sub" id="peerSub"></span></div>
       <select id="peerSel" class="hidden" style="width:auto"></select>
+      <button id="btnRing" class="go" style="padding:10px 16px">📞 Ring</button>
     </div>
     <div class="ptt-wrap">
       <button id="ptt">Hold<br>to talk</button>
@@ -157,6 +158,12 @@
     <h2>This device</h2>
     <div class="toggle"><span>Play incoming messages automatically</span><input type="checkbox" id="optAuto"></div>
     <div class="toggle"><span>Keep screen awake while open</span><input type="checkbox" id="optWake"></div>
+    <div class="toggle"><span>Alternate speaker route <span class="note">(try this if Test speaker is silent)</span></span><input type="checkbox" id="optRoute"></div>
+    <div class="row" style="margin:10px 0 4px">
+      <button id="btnTestSpk" class="grow">🔊 Test speaker</button>
+      <button id="btnCopyLog" class="grow">Copy diagnostics</button>
+    </div>
+    <textarea id="logBox" class="hidden" readonly style="min-height:160px;font:12px ui-monospace,Menlo,monospace"></textarea>
     <p class="note">The page keeps the microphone open while it's on screen, so the iPad's orange mic dot stays lit, but it only sends audio while you hold the button. The green bar under the button shows the mic is hearing you. If Mic or Speaker goes grey, tap <b>Reconnect audio</b>.</p>
   </div>
 </main>
@@ -172,7 +179,17 @@
 <script>
 "use strict";
 // Bump on every release. Open pages compare this with the copy on GitHub and update themselves.
-const VERSION = "2026-12-08.3";
+const VERSION = "2026-12-09.2";
+// ================================================================ diagnostics log
+const LOG = [];
+function log(...a){
+  const t = new Date(), ts = t.toTimeString().slice(0, 8) + "." + String(t.getMilliseconds()).padStart(3, "0");
+  LOG.push(ts + " " + a.map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(" "));
+  if (LOG.length > 400) LOG.splice(0, LOG.length - 400);
+}
+window.addEventListener("error", (e) => log("ERROR", e.message, e.lineno));
+window.addEventListener("unhandledrejection", (e) => log("REJECT", String(e.reason && e.reason.message || e.reason)));
+log("page load", VERSION, navigator.userAgent);
 // ================================================================ config
 const $ = (id) => document.getElementById(id);
 const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
@@ -239,22 +256,46 @@ function connectAudio(){
         micStream.getAudioTracks()[0].addEventListener("ended", updateAudioUI);
         micStream.getAudioTracks()[0].addEventListener("mute", updateAudioUI);
       }
-      if (!ctx || ctx.state === "closed") { ctx = new AC(); proc = null; }
+      if (!ctx || ctx.state === "closed") { ctx = newCtx(); proc = null; }
       if (ctx.state !== "running") { try { await ctx.resume(); } catch {} }
       if (ctx.state !== "running") { // stuck engine: replace it
         try { ctx.close(); } catch {}
-        ctx = new AC(); proc = null;
+        ctx = newCtx(); proc = null;
         try { await ctx.resume(); } catch {}
       }
       if (!proc || !micSrc || micSrc.mediaStream !== micStream) attachMic();
       lastSampleAt = Date.now();
+      log("connect", { mic: micLive(), ctx: ctx.state, rate: ctx.sampleRate });
       return spkLive();
     } catch (e) {
+      log("connect failed", e && e.name, e && e.message);
       toast(e && e.name === "NotAllowedError" ? "Microphone is blocked — allow it in Settings → Safari → Microphone." : "Couldn't start audio: " + (e && e.message || e), 6000);
       return false;
     } finally { connecting = null; updateAudioUI(); }
   })();
   return connecting;
+}
+// Speaker route. "direct" = Web Audio straight to the speaker. "media" = Web Audio fed through
+// a hidden <audio> element, which iPadOS treats as ordinary media playback (media volume,
+// main speaker). If one route is silent on a given iPad, the other usually isn't.
+let mediaDest = null;
+const mediaEl = document.createElement("audio");
+mediaEl.setAttribute("playsinline", ""); mediaEl.autoplay = true;
+function out(){
+  if (cfg.route === "media") {
+    if (!mediaDest || mediaDest.context !== ctx) {
+      mediaDest = ctx.createMediaStreamDestination();
+      mediaEl.srcObject = mediaDest.stream;
+    }
+    if (mediaEl.paused) mediaEl.play().catch((e) => log("media route play failed", e && e.name));
+    return mediaDest;
+  }
+  return ctx.destination;
+}
+function newCtx(){
+  const c = new AC();
+  c.onstatechange = () => log("audio engine", c.state);
+  return c;
 }
 function attachMic(){
   try { proc && proc.disconnect(); micSrc && micSrc.disconnect(); } catch {}
@@ -276,6 +317,8 @@ function teardownMic(){
   micStream = micSrc = proc = null;
 }
 function sleepAudio(){ // page hidden: release everything cleanly so nothing plays late
+  log("audio sleep");
+  try { mediaEl.pause(); mediaEl.srcObject = null; } catch {} mediaDest = null;
   if (tx) stopTalk();
   stopPlayback(true);
   teardownMic();
@@ -302,13 +345,17 @@ setInterval(() => {
 })();
 
 function showConnect(reconnect){
-  $("startSub").textContent = reconnect ? "Audio went to sleep — tap to reconnect the microphone and speaker."
+  const waiting = [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard).length;
+  $("startSub").textContent = waiting ? `${waiting} new message${waiting > 1 ? "s" : ""} — tap to connect and play.`
+    : reconnect ? "Welcome back — tap to reconnect the microphone and speaker."
     : launchPlay ? "Tap to connect and play your new message." : "Tap to connect the microphone and speaker.";
   $("btnStart").textContent = reconnect ? "Reconnect" : "Connect";
   $("start").classList.remove("hidden");
 }
 async function connectTap(){
+  if (cfg.route === "media") mediaEl.play().catch(() => {}); // must start inside the tap
   const ok = await connectAudio();
+  if (ok && cfg.route === "media") out();
   if (!ok) { showConnect(true); return false; }
   badChecks = 0; everConnected = true;
   $("start").classList.add("hidden");
@@ -321,7 +368,7 @@ function chirp(up){
   const t = ctx.currentTime + 0.01, o = ctx.createOscillator(), g = ctx.createGain();
   o.type = "sine"; o.frequency.setValueAtTime(up ? 900 : 1300, t); o.frequency.linearRampToValueAtTime(up ? 1300 : 900, t + 0.09);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
-  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.12);
+  o.connect(g).connect(out()); o.start(t); o.stop(t + 0.12);
 }
 // µ-law codec
 function muEncode(f){
@@ -371,6 +418,7 @@ function flush(final){
       try { const r = await api("/tx", piece); if (r.ok) return; } catch {}
       await sleep(400 * (attempt + 1));
     }
+    log("send failed", piece.id.slice(0, 8), "piece", piece.seq);
     toast("A piece of your message didn't send.");
   })();
 }
@@ -430,7 +478,7 @@ $("ptt").addEventListener("contextmenu", (e) => e.preventDefault());
 
 // ================================================================ receiving (poll + play)
 const msgs = new Map(); // id -> { ...meta, chunks: {seq: base64} }
-let lastActivity = Date.now();
+let lastActivity = Date.now(), serverVersion = "";
 let since = 0, want = {}, heardOut = [], polling = false, failCount = 0, online = [], firstSync = true;
 let playQueue = [], playing = null; // playing = { id, nextSeq, playhead, endAt, replay }
 
@@ -448,6 +496,7 @@ async function pollLoop(){
       const d = await r.json();
       failCount = 0; setConn("Connected as " + cap(cfg.me), true);
       online = d.online || [];
+      if (d.v && d.v !== serverVersion) { serverVersion = d.v; log("server", d.v); }
       if (Array.isArray(d.users) && d.users.join() !== (cfg.users || []).join()) { cfg.users = d.users; saveCfg(); }
       for (const m of d.msgs || []) mergeMeta(m);
       gotAudio = Object.values(d.chunks || {}).some((l) => l.length);
@@ -467,7 +516,7 @@ async function pollLoop(){
       if (firstSync) { firstSync = false; onFirstSync(); }
       renderPeer(); renderList(); pump();
     } catch {
-      failCount++;
+      failCount++; log("poll failed", failCount);
       setConn(failCount > 3 ? "Can't reach the intercom server" : "Reconnecting…", false);
       await sleep(Math.min(1000 * 2 ** failCount, 15000));
       continue;
@@ -490,6 +539,7 @@ function mergeMeta(meta){
   if (!prev || prev.n !== meta.n) lastActivity = Date.now();
   if (prev && prev.heardLocal) m.heard = true;
   msgs.set(m.id, m);
+  if (!prev && m.to === cfg.me) log("incoming", m.id.slice(0, 8), "from", m.from, m.heard ? "(heard)" : "");
   if (!prev && m.to === cfg.me && !m.heard && !firstSync) {
     // a new incoming message, live
     want[m.id] = want[m.id] || 0;
@@ -530,10 +580,21 @@ function play(id, replay){
 }
 function pump(){
   if (!spkLive()) { renderBanner(); return; }
+  // Inbox rule: with auto-play on, every unheard incoming message gets played as soon as the
+  // speaker is live, not only if it happened to be live when the message arrived.
+  if (cfg.auto) {
+    for (const m of [...msgs.values()].sort((a, b) => a.at - b.at)) {
+      if (m.to !== cfg.me || m.heard || (playing && playing.id === m.id) || playQueue.includes(m.id)) continue;
+      if (have(m) < m.n || !m.final) want[m.id] = have(m);
+      playQueue.push(m.id);
+      log("queue", m.id.slice(0, 8), "from", m.from);
+    }
+  }
   if (!playing && playQueue.length) {
     const id = playQueue.shift(), m = msgs.get(id);
     if (m) {
       playing = { id, nextSeq: 0, playhead: 0, endAt: 0, started: false };
+      log("play start", id.slice(0, 8), { final: m.final, n: m.n, have: have(m), ctx: ctx.state });
       if (m.to === cfg.me) showIncoming(m);
     }
   }
@@ -549,7 +610,7 @@ function pump(){
     if (!u8.length) continue;
     const pcm = new Float32Array(u8.length); for (let i = 0; i < u8.length; i++) pcm[i] = MU[u8[i]];
     const buf = upsample(pcm);
-    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(out());
     src.onended = () => { sources = sources.filter((x) => x !== src); };
     sources.push(src);
     if (playing.playhead < ctx.currentTime + 0.02) playing.playhead = ctx.currentTime + 0.15; // ran dry: re-buffer a little
@@ -560,6 +621,7 @@ function pump(){
     setTimeout(() => {
       if (playing !== p) return;
       if (m.to === cfg.me && !m.heard) { m.heard = m.heardLocal = true; heardOut.push(m.id); }
+      log("play end", m.id.slice(0, 8), "pieces", p.nextSeq);
       chirp(false); playing = null; hideIncoming(); renderList(); pump();
     }, wait + 60);
     playing.done = true;
@@ -583,7 +645,7 @@ function renderPeer(){
   const o = others(), p = currentPeer(), on = online.includes(p);
   $("peerName").textContent = cap(p || "—");
   $("peerDot").classList.toggle("on", on);
-  $("peerSub").textContent = on ? "listening" : "away — gets a Pushover alert";
+  $("peerSub").textContent = on ? "listening" : "away — tap Ring to call";
   const sel = $("peerSel");
   sel.classList.toggle("hidden", o.length < 2);
   if (sel.options.length !== o.length) { sel.innerHTML = o.map((u) => `<option value="${u}">To ${cap(u)}</option>`).join(""); }
@@ -623,6 +685,19 @@ function addLocalSent(t, ms){
   m.final = true; m.ms = ms; msgs.set(t.id, m); renderList();
 }
 
+async function sendAlert(body){
+  const r = await fetch(base() + "/alert", { method: "POST",
+    headers: { Authorization: "Bearer " + cfg.k, "content-type": "application/json" },
+    body: JSON.stringify({ from: cfg.me, to: currentPeer(), ...body }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+}
+$("btnRing").onclick = async () => {
+  $("btnRing").disabled = true;
+  try { await sendAlert({ ring: true, priority: 2 }); toast("Ringing " + cap(currentPeer()) + " — repeats until they tap the alert."); log("ring sent"); }
+  catch (e) { toast("Ring failed: " + e.message, 6000); log("ring failed", e.message); }
+  setTimeout(() => { $("btnRing").disabled = false; }, 3000);
+};
 $("aSend").onclick = async () => {
   const message = $("aMsg").value.trim();
   if (!message) { toast("Type a message first."); return; }
@@ -640,30 +715,53 @@ $("aSend").onclick = async () => {
 
 $("btnStart").onclick = async () => {
   if (!(await connectTap())) return;
-  const unheard = [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard).sort((a, b) => a.at - b.at);
-  if (cfg.auto || launchPlay) unheard.forEach((m) => play(m.id));
+  if (!cfg.auto && launchPlay) [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard).sort((a, b) => a.at - b.at).forEach((m) => play(m.id));
   launchPlay = false;
-  renderBanner();
+  pump(); renderBanner();
 };
 $("btnReconnect").onclick = async () => { sleepAudio(); await connectTap(); };
+$("optRoute").onchange = async (e) => {
+  cfg.route = e.target.checked ? "media" : "direct"; saveCfg(); log("route", cfg.route);
+  sleepAudio(); await connectTap();
+};
 $("optAuto").onchange = (e) => { cfg.auto = e.target.checked; saveCfg(); renderBanner(); };
 $("optWake").onchange = (e) => { cfg.wake = e.target.checked; saveCfg(); if (cfg.wake) keepAwake(); else if (wakeLock) wakeLock.release().catch(() => {}); };
 $("btnSettings").onclick = () => openSetup();
+$("btnTestSpk").onclick = async () => {
+  if (!audioOk() && !(await connectTap())) return;
+  log("speaker test", ctx.state);
+  const t = ctx.currentTime + 0.05;
+  [523, 659, 784].forEach((f, i) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = f; g.gain.setValueAtTime(0.0001, t + i * 0.18);
+    g.gain.exponentialRampToValueAtTime(0.35, t + i * 0.18 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.18 + 0.16);
+    o.connect(g).connect(out()); o.start(t + i * 0.18); o.stop(t + i * 0.18 + 0.17);
+  });
+  toast("You should hear three rising notes. If not, check the volume, then tap Reconnect audio.");
+};
+$("btnCopyLog").onclick = async () => {
+  const state = { route: cfg.route || "direct", page: VERSION, server: serverVersion, me: cfg.me, mic: micLive(), speaker: ctx ? ctx.state : "none",
+    playing: playing && playing.id.slice(0, 8), queued: playQueue.length, unheard: [...msgs.values()].filter((m) => m.to === cfg.me && !m.heard).length };
+  const text = "STATE " + JSON.stringify(state) + "\n" + LOG.join("\n");
+  try { await navigator.clipboard.writeText(text); toast("Diagnostics copied — paste them to Claude."); }
+  catch { const b = $("logBox"); b.value = text; b.classList.remove("hidden"); b.select(); toast("Select all and copy the text below."); }
+};
 
 document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState === "visible") {
     if (await checkUpdate()) return; // a newer version is out: reload into it first
+    log("page visible");
     keepAwake(); pollLoop();
     if ($("app").classList.contains("hidden")) return;
-    // try to come back without a tap (works when the mic permission is remembered)
-    const ok = await connectAudio();
-    if (!ok || !spkLive()) showConnect(true); else { badChecks = 0; $("start").classList.add("hidden"); pump(); }
-  } else sleepAudio();
+    // iPadOS can report audio as running after a wake while actually playing nothing, so a
+    // fresh tap is required every time. Messages that arrived meanwhile play right after it.
+    showConnect(everConnected);
+  } else { log("page hidden"); sleepAudio(); }
 });
 window.addEventListener("pagehide", sleepAudio);
 
 function openSetup(){
-  $("verNote").textContent = "Version " + VERSION;
+  $("verNote").textContent = "Page version " + VERSION + (serverVersion ? " · Worker version " + serverVersion : "");
   $("sWorker").value = cfg.w; $("sKey").value = cfg.k; $("sMe").value = cfg.me;
   $("app").classList.add("hidden"); $("setup").classList.remove("hidden"); $("start").classList.add("hidden");
 }
@@ -706,7 +804,7 @@ setInterval(() => { if (updateReady && !busy()) location.reload(); }, 3000);
 function boot(){
   if (!cfg.w || !cfg.k || !cfg.me) { openSetup(); return; }
   $("setup").classList.add("hidden"); $("app").classList.remove("hidden");
-  $("optAuto").checked = !!cfg.auto; $("optWake").checked = !!cfg.wake;
+  $("optAuto").checked = !!cfg.auto; $("optWake").checked = !!cfg.wake; $("optRoute").checked = cfg.route === "media";
   if (audioOk()) $("start").classList.add("hidden"); else showConnect(false);
   checkUpdate();
   renderPeer();
