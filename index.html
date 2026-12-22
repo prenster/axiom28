@@ -54,6 +54,13 @@
   #incoming{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:16px;background:#0f3d24;
     font-size:22px;font-weight:700;margin-bottom:18px;animation:glow 1s ease-in-out infinite alternate}
   @keyframes glow{from{background:#0f3d24}to{background:#17643a}}
+  #talking{display:flex;align-items:center;justify-content:center;gap:10px;margin:14px 0 0;padding:10px;border-radius:12px;
+    background:#1d3a2a;color:#bff0d3;font-weight:600}
+  .live-dot{width:12px;height:12px;border-radius:50%;background:var(--red);animation:blink 1s steps(2,jump-none) infinite}
+  @keyframes blink{0%{opacity:1}100%{opacity:.2}}
+  .badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 7px;border-radius:8px;margin-left:6px;vertical-align:2px}
+  .badge.live{background:var(--red);color:#fff} .badge.heard{background:#1d3a2a;color:#8ee5b0} .badge.sent{background:#2c2f36;color:var(--dim)}
+  .msg.expired{opacity:.55}
   #newBanner{display:flex;align-items:center;gap:12px;padding:14px 18px;border-radius:16px;background:#3d2f0f;margin-bottom:18px}
   .bars{display:flex;gap:4px;align-items:flex-end;height:22px}
   .bars i{width:5px;background:#fff;border-radius:2px;animation:bar .6s ease-in-out infinite alternate}
@@ -118,7 +125,9 @@
   </div>
   <div style="height:18px"></div>
 
-  <div id="incoming" class="hidden"><div class="bars"><i></i><i></i><i></i><i></i></div><span id="incomingText">—</span></div>
+  <div id="incoming" class="hidden"><div class="bars"><i></i><i></i><i></i><i></i></div>
+    <div class="grow"><div id="incomingText">—</div><div id="incomingSub" style="font-size:15px;font-weight:500;opacity:.85"></div></div>
+    <button id="btnSkip" style="padding:10px 14px;font-size:15px;background:rgba(0,0,0,.35)">Skip ⏭</button></div>
   <div id="newBanner" class="hidden"><span class="grow" id="newText">New voice message</span><button class="go" id="btnPlayNew">Play</button></div>
 
   <div class="card">
@@ -127,6 +136,7 @@
       <select id="peerSel" class="hidden" style="width:auto"></select>
       <button id="btnRing" class="go" style="padding:10px 16px">📞 Ring</button>
     </div>
+    <div id="talking" class="hidden"><span class="live-dot"></span><span id="talkingText"></span></div>
     <div class="ptt-wrap">
       <button id="ptt">Hold<br>to talk</button>
       <div id="meter"><i id="meterFill"></i></div>
@@ -179,7 +189,7 @@
 <script>
 "use strict";
 // Bump on every release. Open pages compare this with the copy on GitHub and update themselves.
-const VERSION = "2026-12-09.2";
+const VERSION = "2026-12-22.1";
 // ================================================================ diagnostics log
 const LOG = [];
 function log(...a){
@@ -509,9 +519,14 @@ async function pollLoop(){
         const live = new Set(d.ids);
         for (const id of [...msgs.keys()]) {
           if (live.has(id) || (tx && tx.id === id) || (playing && playing.id === id)) continue;
-          msgs.delete(id); delete want[id]; playQueue = playQueue.filter((x) => x !== id);
+          const gone = msgs.get(id);
+          if (!gone.expired) { gone.expired = true; gone.chunks = {}; log("expired", id.slice(0, 8)); }
+          delete want[id]; playQueue = playQueue.filter((x) => x !== id);
         }
       }
+      // keep at most 40 entries in Recent
+      const all = [...msgs.values()].sort((a, b) => b.at - a.at);
+      for (const m of all.slice(40)) if (m.expired) msgs.delete(m.id);
       since = d.now;
       if (firstSync) { firstSync = false; onFirstSync(); }
       renderPeer(); renderList(); pump();
@@ -536,7 +551,7 @@ function setConn(text, on){ $("connText").textContent = text; $("connDot").class
 function mergeMeta(meta){
   const prev = msgs.get(meta.id);
   const m = Object.assign(prev || { chunks: {} }, meta);
-  if (!prev || prev.n !== meta.n) lastActivity = Date.now();
+  if (!prev || prev.n !== meta.n || prev.final !== meta.final) { lastActivity = Date.now(); m._upd = Date.now(); }
   if (prev && prev.heardLocal) m.heard = true;
   msgs.set(m.id, m);
   if (!prev && m.to === cfg.me) log("incoming", m.id.slice(0, 8), "from", m.from, m.heard ? "(heard)" : "");
@@ -562,7 +577,7 @@ function onFirstSync(){
 
 // ---- player: schedules each decoded piece back to back on the audio clock ----
 function enqueue(id){ if (playing && playing.id === id) return; if (!playQueue.includes(id)) playQueue.push(id); pump(); }
-let sources = [];
+let sources = [], replays = new Set(), skippedSilence = 0;
 function stopPlayback(requeue){
   for (const s of sources) { try { s.stop(); } catch {} }
   sources = [];
@@ -574,7 +589,7 @@ function play(id, replay){
   if (have(m) < m.n || !m.final) want[id] = have(m);
   if (replay) stopPlayback(false); // Play always means "play this now"
   playQueue = playQueue.filter((x) => x !== id);
-  if (replay) playQueue.unshift(id); else playQueue.push(id);
+  if (replay) { playQueue.unshift(id); replays.add(id); } else playQueue.push(id);
   if (!polling) pollLoop();
   pump();
 }
@@ -593,7 +608,7 @@ function pump(){
   if (!playing && playQueue.length) {
     const id = playQueue.shift(), m = msgs.get(id);
     if (m) {
-      playing = { id, nextSeq: 0, playhead: 0, endAt: 0, started: false };
+      playing = { id, nextSeq: 0, playhead: 0, endAt: 0, started: false, replay: replays.delete(id) };
       log("play start", id.slice(0, 8), { final: m.final, n: m.n, have: have(m), ctx: ctx.state });
       if (m.to === cfg.me) showIncoming(m);
     }
@@ -608,13 +623,22 @@ function pump(){
   while (m.chunks[playing.nextSeq] !== undefined) {
     const u8 = b64dec(m.chunks[playing.nextSeq++]);
     if (!u8.length) continue;
-    const pcm = new Float32Array(u8.length); for (let i = 0; i < u8.length; i++) pcm[i] = MU[u8[i]];
+    const pcm = new Float32Array(u8.length); let e = 0;
+    for (let i = 0; i < u8.length; i++) { pcm[i] = MU[u8[i]]; e += pcm[i] * pcm[i]; }
+    // Catch-up: if we're more than ~1.5 s behind (audio already scheduled + pieces waiting),
+    // drop silent pieces and play speech 25% faster until we're current. Replays play as-is.
+    let behind = Math.max(0, playing.playhead - ctx.currentTime);
+    let k = playing.nextSeq; while (m.chunks[k] !== undefined) { behind += CHUNK_MS / 1000; k++; }
+    if (!playing.replay) behind += queuedSeconds();
+    const catchUp = !playing.replay && behind > 1.5;
+    if (catchUp && Math.sqrt(e / pcm.length) < 0.012) { skippedSilence++; continue; }
+    const rate = catchUp ? 1.25 : 1;
     const buf = upsample(pcm);
-    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(out());
+    const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate; src.connect(out());
     src.onended = () => { sources = sources.filter((x) => x !== src); };
     sources.push(src);
     if (playing.playhead < ctx.currentTime + 0.02) playing.playhead = ctx.currentTime + 0.15; // ran dry: re-buffer a little
-    src.start(playing.playhead); playing.playhead += buf.duration; playing.endAt = playing.playhead;
+    src.start(playing.playhead); playing.playhead += buf.duration / rate; playing.endAt = playing.playhead;
   }
   if (m.final && playing.nextSeq >= m.n) {
     const p = playing, wait = Math.max(0, (p.endAt - ctx.currentTime) * 1000);
@@ -629,13 +653,53 @@ function pump(){
   renderBanner();
 }
 setInterval(() => { if (playing && !playing.done) pump(); }, 200);
+function queuedSeconds(){ // audio waiting in messages queued behind the current one
+  let t = 0;
+  for (const id of playQueue) { const q = msgs.get(id); if (q) t += Math.max(q.ms || 0, (q.n || 0) * CHUNK_MS) / 1000; }
+  return t;
+}
+function finishCurrent(){ // Skip: count the current message as heard and move on
+  if (!playing) return;
+  const m = msgs.get(playing.id);
+  if (m && m.to === cfg.me && !m.heard) { m.heard = m.heardLocal = true; heardOut.push(m.id); }
+  log("skip", playing.id.slice(0, 8));
+  stopPlayback(false); renderList(); pump();
+}
+$("btnSkip").onclick = finishCurrent;
 function upsample(pcm){
   const outRate = ctx.sampleRate, n = Math.floor(pcm.length * outRate / RATE);
   const buf = ctx.createBuffer(1, n, outRate), out = buf.getChannelData(0), step = RATE / outRate;
   for (let i = 0; i < n; i++) { const x = i * step, a = Math.floor(x), f = x - a; out[i] = pcm[a] * (1 - f) + (pcm[Math.min(a + 1, pcm.length - 1)]) * f; }
   return buf;
 }
-function showIncoming(m){ $("incomingText").textContent = cap(m.from); $("incoming").classList.remove("hidden"); }
+function ago(t){
+  const s = Math.round((Date.now() - t) / 1000);
+  return s < 45 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : fmtTime(t);
+}
+function showIncoming(m){ $("incoming").classList.remove("hidden"); updateIncoming(); }
+function updateIncoming(){
+  if (!playing) return;
+  const m = msgs.get(playing.id); if (!m) return;
+  const mine = m.from === cfg.me;
+  $("incomingText").innerHTML = (mine ? "You → " + cap(m.to) : cap(m.from)) + (m.final ? "" : '<span class="badge live">LIVE</span>');
+  const behind = Math.max(0, playing.playhead - ctx.currentTime);
+  const waiting = playQueue.length;
+  $("incomingSub").textContent = [fmtTime(m.at) + (m.final ? " · " + ago(m.at) : ""),
+    !playing.replay && behind > 1.5 ? "catching up…" : "",
+    waiting ? `${waiting} more waiting` : ""].filter(Boolean).join(" · ");
+}
+// "Emily is talking…" — shown whenever an incoming message is still being recorded,
+// even if you're listening to an older one.
+setInterval(() => {
+  const talkers = [...new Set([...msgs.values()].filter((m) => m.to === cfg.me && !m.final && !m.expired && Date.now() - (m._upd || 0) < 3000).map((m) => cap(m.from)))];
+  const el = $("talking");
+  el.classList.toggle("hidden", !talkers.length);
+  if (talkers.length) {
+    const behind = playing && msgs.get(playing.id) && msgs.get(playing.id).final && !playing.replay;
+    $("talkingText").textContent = talkers.join(" & ") + " is talking now" + (behind ? " — you're hearing an older message" : "");
+  }
+  updateIncoming();
+}, 300);
 function hideIncoming(){ $("incoming").classList.add("hidden"); }
 
 // ================================================================ UI
@@ -671,17 +735,20 @@ function renderList(){
   box.innerHTML = "";
   for (const m of list) {
     const mine = m.from === cfg.me, el = document.createElement("div");
-    el.className = "msg" + (!mine && !m.heard ? " unheard" : "");
-    const live = !m.final;
-    el.innerHTML = `<div class="grow"><div class="who">${mine ? "You → " + cap(m.to) : cap(m.from)}</div>
-      <div class="meta">${fmtTime(m.at)} · ${live ? "live…" : fmtDur(m.ms)}${!mine && !m.heard ? " · new" : ""}</div></div>
-      <button>▶︎ Play</button>`;
+    el.className = "msg" + (!mine && !m.heard ? " unheard" : "") + (m.expired ? " expired" : "");
+    const badge = !m.final ? '<span class="badge live">LIVE</span>'
+      : mine ? (m.heard ? `<span class="badge heard">Heard ✓</span>` : '<span class="badge sent">Sent</span>')
+      : (!m.heard ? '<span class="badge live">New</span>' : "");
+    el.innerHTML = `<div class="grow"><div class="who">${mine ? "You → " + cap(m.to) : cap(m.from)}${badge}</div>
+      <div class="meta">${fmtTime(m.at)} (${ago(m.at)}) · ${m.final ? fmtDur(m.ms) : "recording…"}${m.expired ? " · audio deleted" : ""}</div></div>
+      <button ${m.expired ? "disabled" : ""}>▶︎ Play</button>`;
     el.querySelector("button").onclick = async () => { if (!audioOk() && !(await connectTap())) return; play(m.id, true); };
     box.appendChild(el);
   }
 }
+setInterval(renderList, 30000); // keep the "x min ago" labels fresh
 function addLocalSent(t, ms){
-  const m = msgs.get(t.id) || { id: t.id, from: cfg.me, to: t.to, at: t.started, n: t.seq, final: true, ms, heard: true, chunks: {} };
+  const m = msgs.get(t.id) || { id: t.id, from: cfg.me, to: t.to, at: t.started, n: t.seq, final: true, ms, heard: false, chunks: {} };
   m.final = true; m.ms = ms; msgs.set(t.id, m); renderList();
 }
 
